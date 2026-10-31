@@ -29,13 +29,13 @@ fn publish_before_subscribe_is_observed_without_a_lost_wake() {
 
 #[test]
 fn result_readiness_routes_through_the_scheduler_registrar_without_consuming_other_types() {
-    use crate::pipeline::resumable::{ErasedWaitReason, scheduler::WaitRegistrar};
+    use crate::pipeline::resumable::{ErasedWaitReason, WaitCategory, scheduler::WaitRegistrar};
     let (mut consumer, mut producers, _, _) = setup(OutputOrder::Unordered, 1, 1);
     let wait = match consumer.try_fetch().unwrap() {
         FetchResult::Pending(wait) => wait,
         _ => panic!()
     };
-    let reason = ErasedWaitReason::new(wait);
+    let reason = ErasedWaitReason::new(wait, WaitCategory::Other);
     assert!(reason.is::<ResultWait>());
     assert!(!reason.is::<u8>());
     let (counter, waker) = watcher();

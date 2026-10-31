@@ -6,10 +6,13 @@
 mod contract;
 mod policy;
 mod set;
-mod join_runtime_filter;
 mod join_runtime_filter_context;
+mod registry;
+mod planner;
 pub(in crate::runtime) mod lineage;
 
+pub(crate) use registry::RuntimeFilterRegistry;
+pub(crate) use planner::JoinRuntimeFilterPlanner;
 pub use contract::{RuntimeFilter, RuntimeFilterBuildInput, RuntimeFilterFactory};
 pub use policy::{
     ConservativeRuntimeFilterPolicy, RuntimeFilterDecisionContext, RuntimeFilterDecisionPolicy,

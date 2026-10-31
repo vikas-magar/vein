@@ -1,8 +1,8 @@
 use super::*;
 use arrow::array::{Int32Array, StringArray};
 
-#[tokio::test]
-async fn all_false_filter_emits_no_batch() {
+#[test]
+fn all_false_filter_emits_no_batch() {
     let (batch, _) = input();
     let predicate = PhysicalExpr {
         kind: ExprKind::Binary {
@@ -12,13 +12,13 @@ async fn all_false_filter_emits_no_batch() {
         },
         return_type: VeinDataType::Boolean,
     };
-    let output = run(ExpressionProgram { steps: vec![ExpressionStep::Filter(predicate)] }, batch).await;
+    let output = run(ExpressionProgram { steps: vec![ExpressionStep::Filter(predicate)] }, batch);
 
     assert!(output.is_empty());
 }
 
-#[tokio::test]
-async fn projection_cast_runs_inside_the_batch_processor() {
+#[test]
+fn projection_cast_runs_inside_the_batch_processor() {
     let (batch, _) = input();
     let cast = PhysicalExpr {
         kind: ExprKind::Cast {
@@ -27,15 +27,15 @@ async fn projection_cast_runs_inside_the_batch_processor() {
         },
         return_type: VeinDataType::Int32,
     };
-    let output = run(ExpressionProgram { steps: vec![ExpressionStep::Projection(vec![cast])] }, batch).await;
+    let output = run(ExpressionProgram { steps: vec![ExpressionStep::Projection(vec![cast])] }, batch);
     let [view] = output.as_slice() else { panic!("expected one cast result") };
     let result = view.materialize_column(0).unwrap();
 
     assert_eq!(result.as_any().downcast_ref::<Int32Array>().unwrap().values(), &[1, 2, 3]);
 }
 
-#[tokio::test]
-async fn registered_scalar_function_runs_inside_the_batch_processor() {
+#[test]
+fn registered_scalar_function_runs_inside_the_batch_processor() {
     let (batch, _) = input();
     let source = batch.source_arrays_for_column(1).unwrap()[0].clone();
     let lower = PhysicalExpr {
@@ -60,7 +60,7 @@ async fn registered_scalar_function_runs_inside_the_batch_processor() {
         },
         batch,
         Arc::new(FunctionRegistry::with_builtins()),
-    ).await;
+    );
     let [view] = output.as_slice() else { panic!("expected one function result") };
     let result = view.materialize_column(1).unwrap();
 

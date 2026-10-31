@@ -47,11 +47,12 @@ fn safe_filter_and_aliased_projection_map_to_original_source_identity() {
     ] };
     let input = source(program, schema(&[99]));
     let node = PhysicalPlanNode { output_schema: schema(&[99]), operator: PhysicalPlanOperator::Transform {
-        input, program: Arc::new(ExpressionProgram { steps: vec![ExpressionStep::Filter(comparison(BinaryExprOp::Greater))] }),
+        input: Arc::clone(&input), program: Arc::new(ExpressionProgram { steps: vec![ExpressionStep::Filter(comparison(BinaryExprOp::Greater))] }),
     } };
-    let (target, columns) = direct_scan_probe_columns(&node, &join()).unwrap();
-    assert_eq!(columns, vec![ColumnId(20)]);
-    assert!(matches!(target, DataSource::File(_)));
+    let target = direct_scan_probe(&node, &join()).unwrap();
+    assert_eq!(target.columns, vec![ColumnId(20)]);
+    assert!(matches!(target.source, DataSource::File(_)));
+    assert_eq!(target.node_pointer, Arc::as_ptr(&input) as usize);
 }
 
 #[test]
@@ -64,7 +65,7 @@ fn unsafe_evaluation_and_computed_keys_block_filter_movement() {
         ExpressionStep::Projection(vec![comparison(BinaryExprOp::Add)]),
     ] {
         let input = source(ExpressionProgram { steps: vec![step] }, schema(&[99]));
-        assert!(direct_scan_probe_columns(&input, &join()).is_none());
+        assert!(direct_scan_probe(&input, &join()).is_none());
     }
 }
 
@@ -74,8 +75,8 @@ fn limit_boundary_and_mismatched_join_types_are_not_crossed() {
     let limited = PhysicalPlanNode { output_schema: schema(&[10, 20]), operator: PhysicalPlanOperator::Limit {
         input: Arc::clone(&input), spec: LimitSpec { offset: 0, count: 1 },
     } };
-    assert!(direct_scan_probe_columns(&limited, &join()).is_none());
+    assert!(direct_scan_probe(&limited, &join()).is_none());
     let mut plan = join();
     plan.build_types[0] = VeinDataType::Int32;
-    assert!(direct_scan_probe_columns(&input, &plan).is_none());
+    assert!(direct_scan_probe(&input, &plan).is_none());
 }

@@ -1,6 +1,6 @@
 use super::{ScanCursor, ScanReady};
 use crate::pipeline::resumable::{BatchProcessor, Handoff, InputEvent, LocalStateOperator, OperatorInputPort,
-                                 OperatorStep, ResumableOperator};
+                                 OperatorStep, ResumableOperator, WaitCategory};
 use common::{Result, VeinError, cancellation::CancellationToken};
 use std::task::{Context, Poll};
 
@@ -26,6 +26,7 @@ impl ScanStage {
 }
 impl ResumableOperator for ScanStage {
     type WaitReason = ScanReady;
+    fn wait_category(&self, _: &ScanReady) -> WaitCategory { WaitCategory::Io }
     fn push_input(&mut self, _: OperatorInputPort, _: InputEvent) -> Result<Handoff<InputEvent>> {
         Err(VeinError::invalid_input("scan source does not accept upstream input"))
     }

@@ -66,6 +66,7 @@ impl Core {
         }
     }
     pub fn notify_ready(&self) {
+        self.record_buffer_snapshot();
         let wakers = {
             let mut state = self.lock();
             let ready = state.waiters.iter().filter_map(|(&id, (kind, _))|

@@ -51,10 +51,18 @@ async fn main() -> Result<()> {
     let prepare_us = started.elapsed().as_micros() as u64;
     let request_id = query.request_id();
     let query_id = query.query_id();
+    let is_write = query.is_write();
+    let mut query = query.start()?;
+    let control = query.control();
 
-    if query.is_write() {
+    if is_write {
         let write_started = Instant::now();
-        let receipt = query.execute_write().await?;
+        if query.fetch().await.map_err(VeinError::from_shared)?.is_some() {
+            return Err(VeinError::internal("WRITE query unexpectedly returned rows"));
+        }
+        let receipt = control
+            .write_receipt()
+            .ok_or_else(|| VeinError::internal("WRITE completed without a commit receipt"))?;
         let execute_us = write_started.elapsed().as_micros() as u64;
         let total_us = started.elapsed().as_micros() as u64;
         tracing::info!(
@@ -79,36 +87,43 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    let mut batches = query.into_stream();
     let mut row_count = 0u64;
     let mut batch_count = 0u64;
     let display_rows = display_row_limit();
     // Keep only the handle: a stdout guard must never span query execution awaits.
     let stdout = std::io::stdout();
-    let mut json_writer = output_format
-        .is_json_lines()
-        .then(|| result_format::JsonRowsWriter::new(stdout));
     let mut format_us = 0u64;
+    let mut json_writer = if output_format.is_json_lines() {
+        let schema = std::sync::Arc::new(query.schema().to_arrow());
+        let mut writer = result_format::JsonRowsWriter::new(stdout);
+        let format_started = Instant::now();
+        writer.begin_result(&schema)?;
+        format_us = format_us.saturating_add(format_started.elapsed().as_micros() as u64);
+        Some(writer)
+    } else {
+        None
+    };
+    let mut batches = query.into_stream();
 
     // Keep the rendered prefix as row mappings into the original Arrow buffers.
     let mut shown: Vec<DataChunkView> = Vec::new();
     let mut shown_rows = 0usize;
 
     while let Some(batch) = batches.next().await {
-        let batch = batch?;
-        let batch_rows = batch.num_rows();
+        let batch = batch.map_err(VeinError::from_shared)?;
+        let batch_rows = batch.view().num_rows();
         row_count += batch_rows as u64;
         batch_count += 1;
         if let Some(writer) = json_writer.as_mut() {
             let format_started = Instant::now();
-            writer.write_view_batch(&batch)?;
+            writer.write_view_batch(batch.view())?;
             format_us = format_us.saturating_add(format_started.elapsed().as_micros() as u64);
         } else if display_rows.is_none_or(|limit| shown_rows < limit) {
             let take = display_rows.map_or(batch_rows, |limit| {
                 (limit - shown_rows).min(batch_rows)
             });
             if take > 0 {
-                shown.push(batch.slice_rows(0, take)?);
+                shown.push(batch.view().slice_rows(0, take)?);
                 shown_rows += take;
             }
         }

@@ -7,6 +7,7 @@ impl<E: QueryExecution + ?Sized> QueryHandle<E> {
     /// Polls without allocating a fetch task; at most one cursor task may register.
     pub fn poll_fetch(&mut self, cx: &mut Context<'_>) -> Poll<QueryResult<Option<ResultBatch>>> {
         self.control.resources.register_cursor_waker(cx.waker());
+        self.control.resources.telemetry().finish_consumer_wait();
         if let Some(terminal) = self.terminal() { return Poll::Ready(terminal); }
         self.control.resources.begin_query();
         let Some(execution) = &mut self.execution else {
@@ -15,7 +16,10 @@ impl<E: QueryExecution + ?Sized> QueryHandle<E> {
         match execution.as_mut().poll_event(cx) {
             Poll::Pending => match self.terminal() {
                 Some(terminal) => Poll::Ready(terminal),
-                None => Poll::Pending,
+                None => {
+                    self.control.resources.telemetry().begin_consumer_wait();
+                    Poll::Pending
+                }
             },
             Poll::Ready(Err(error)) => Poll::Ready(self.failed(error)),
             Poll::Ready(Ok(QueryEvent::Batch(batch))) => {

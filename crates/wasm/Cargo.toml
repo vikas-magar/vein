@@ -19,6 +19,7 @@ optimizer = { path = "../optimizer" }
 parquet-connector = { path = "../parquet-connector", default-features = false }
 physical = { path = "../physical" }
 plan = { path = "../plan" }
+result-encoding = { path = "../result-encoding" }
 storage = { path = "../storage", features = ["opendal"] }
 futures = { workspace = true }
 opendal = { workspace = true }

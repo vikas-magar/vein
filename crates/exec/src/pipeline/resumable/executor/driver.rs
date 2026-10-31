@@ -2,6 +2,7 @@ use super::{PipelineExecutor, PipelineStep, ResumeToken, StageState};
 use crate::pipeline::resumable::{Handoff, InputEvent, OperatorStep};
 use common::{Result, VeinError};
 use std::sync::Arc;
+use std::time::Instant;
 
 impl PipelineExecutor {
     pub(super) fn run(&mut self, budget: usize) -> Result<PipelineStep> {
@@ -31,11 +32,13 @@ impl PipelineExecutor {
     fn offer(&mut self, index: usize) -> Result<()> {
         let input = self.pending[index].take()
             .ok_or_else(|| VeinError::internal("pipeline input disappeared before delivery"))?;
-        let batch = matches!(&input, InputEvent::Batch(_));
+        let rows = match &input { InputEvent::Batch(view) => Some(view.num_rows()), InputEvent::EndOfInput => None };
+        let batch = rows.is_some();
         let port = self.instance.definition().stages()[index].definition().phase().input_port()
             .ok_or_else(|| VeinError::internal("pipeline source cannot receive an input event"))?;
         match self.instance.stage_mut(index).unwrap().push_input(port, input)? {
             Handoff::Accepted => {
+                if let (Some(metrics), Some(rows)) = (&self.metrics, rows) { metrics.input(index, rows); }
                 if batch {
                     let producer = index.checked_sub(1)
                         .ok_or_else(|| VeinError::internal("pipeline batch has no producer"))?;
@@ -52,8 +55,14 @@ impl PipelineExecutor {
     }
 
     fn advance(&mut self, index: usize) -> Result<Option<PipelineStep>> {
-        match self.instance.stage_mut(index).unwrap().step()? {
+        let started = Instant::now();
+        let result = self.instance.stage_mut(index).unwrap().step();
+        if let Some(metrics) = &self.metrics {
+            metrics.step(index, started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
+        }
+        match result? {
             OperatorStep::Output(view) => {
+                if let Some(metrics) = &self.metrics { metrics.output(index, view.num_rows()); }
                 let next = index + 1;
                 if next == self.states.len() || self.pending[next].is_some() {
                     return Err(VeinError::internal("pipeline output has no available downstream edge"));

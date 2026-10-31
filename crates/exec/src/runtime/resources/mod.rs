@@ -3,7 +3,12 @@ mod lifetime;
 mod pipeline;
 mod lifecycle;
 mod query;
+mod intermediate;
+mod telemetry;
+#[cfg(test)]
+mod tests;
 pub use lifecycle::{QueryStatus, QueryProgress};
+pub use telemetry::{QueryExecutionTelemetry, QueryTelemetrySnapshot};
 
 use crate::memory::{ExecutionResourceLimits, QueryMemoryTracker};
 use crate::spill::SpillStorage;
@@ -11,6 +16,7 @@ use common::cancellation::{CancellationRegistration, CancellationToken};
 use common::identifiers::{QueryId, RequestId};
 use common::protocol::ExecuteTask;
 use common::statistics::QueryStatisticsContext;
+use crate::runtime::checkpoint::IntermediateSourceRegistry;
 use common::{Result, VeinError};
 pub use lifetime::QueryExecutionGuard;
 use std::sync::Arc;
@@ -24,6 +30,8 @@ pub struct QueryExecutionResources {
     request_id: RequestId,
     query_id: QueryId,
     statistics: Arc<QueryStatisticsContext>,
+    telemetry: Arc<QueryExecutionTelemetry>,
+    intermediate_sources: IntermediateSourceRegistry,
     cancel: CancellationToken,
     lifecycle: Arc<lifecycle::Lifecycle>,
     _cancellation: CancellationRegistration,
@@ -50,14 +58,18 @@ impl QueryExecutionResources {
             memory_limit_bytes = limits.memory_bytes, spill_limit_bytes = limits.spill_disk_bytes,
             statistics_attached = task.statistics_context.is_some(),
             "query identity and resource scope created");
+        let statistics = task
+            .statistics_context
+            .clone()
+            .unwrap_or_else(|| Arc::new(QueryStatisticsContext::new([])));
+        let telemetry = Arc::new(QueryExecutionTelemetry::new(&statistics, task.query_id));
         Ok(Self {
             memory,
             request_id: task.request_id,
             query_id: task.query_id,
-            statistics: task
-                .statistics_context
-                .clone()
-                .unwrap_or_else(|| Arc::new(QueryStatisticsContext::new([]))),
+            statistics,
+            telemetry,
+            intermediate_sources: IntermediateSourceRegistry::default(),
             cancel,
             lifecycle,
             _cancellation: subscription,
@@ -76,6 +88,8 @@ impl QueryExecutionResources {
     pub fn statistics_context(&self) -> &Arc<QueryStatisticsContext> {
         &self.statistics
     }
+    /// Shared counters for execution, waits, encoding, and client delivery.
+    pub fn telemetry(&self) -> &Arc<QueryExecutionTelemetry> { &self.telemetry }
     /// The root shared with memory, spill, tasks and readiness subscriptions.
     pub fn cancellation(&self) -> &CancellationToken {
         &self.cancel
@@ -90,6 +104,13 @@ impl QueryExecutionResources {
                 "closing query scope; retained output leases remain valid");
         }
         self.cancel.cancel();
+        let status = match self.query_status() {
+            QueryStatus::Finished => "finished",
+            QueryStatus::Failed => "failed",
+            QueryStatus::Closed => "closed",
+            QueryStatus::Cancelled | QueryStatus::Prepared | QueryStatus::Running => "cancelled",
+        };
+        self.report_metrics(status);
     }
     /// The single reservation tracker, also owning the spill manager.
     pub fn memory_tracker(&self) -> &QueryMemoryTracker {
@@ -106,6 +127,10 @@ impl QueryExecutionResources {
     /// Current accounted spill bytes.
     pub fn spill_used_bytes(&self) -> u64 {
         self.memory.spill_bytes_used()
+    }
+
+    fn report_metrics(&self, status: &'static str) {
+        self.telemetry.report_terminal(self.query_id, status, self.memory.peak(), self.memory.spill_bytes_used());
     }
 
     /// Rejects cross-query tasks and independently replaced statistics contexts.

@@ -1,5 +1,7 @@
 use super::input::MemoryFeedBuilder;
 use super::*;
+use crate::operators::source::scan::cursor::ScanCursor;
+use futures::StreamExt;
 
 /// Supplies one array-backed view for each synthetic file in a scan.
 pub(in crate::runtime::tests) struct MultiFileFeedBuilder {
@@ -13,7 +15,7 @@ impl MultiFileFeedBuilder {
     pub(in crate::runtime::tests) fn new() -> Self {
         Self {
             inner: crate::factory::DefaultExecutorBuilder::new(Arc::new(
-                functions::FunctionRegistry::new(),
+                functions::FunctionRegistry::with_builtins(),
             )),
             source_arrays: Arc::new(Mutex::new(Vec::new())),
             active_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -36,19 +38,24 @@ pub(in crate::runtime::tests) struct TrackedFileSource {
     peak_sources: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait]
 impl Source for TrackedFileSource {
-    async fn execute(&mut self, next: &mut dyn PipelineNode) -> Result<()> {
-        let active = self.active_sources.fetch_add(1, Ordering::Relaxed) + 1;
-        self.peak_sources.fetch_max(active, Ordering::Relaxed);
-        let _active = ActiveSourceGuard(Arc::clone(&self.active_sources));
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    fn into_cursor(mut self: Box<Self>) -> Result<ScanCursor<'static>> {
         let view = self
             .view
             .take()
             .ok_or_else(|| VeinError::internal("synthetic source view already consumed"))?;
-        next.push(view).await
+        let active_sources = Arc::clone(&self.active_sources);
+        let peak_sources = Arc::clone(&self.peak_sources);
+        Ok(futures::stream::once(async move {
+            let active = active_sources.fetch_add(1, Ordering::Relaxed) + 1;
+            peak_sources.fetch_max(active, Ordering::Relaxed);
+            let _active = ActiveSourceGuard(active_sources);
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            Ok(view)
+        })
+        .boxed())
     }
+
 }
 
 impl ExecutorBuilder for MultiFileFeedBuilder {
@@ -87,24 +94,29 @@ impl ExecutorBuilder for MultiFileFeedBuilder {
         }))
     }
 
-    fn build_expression_executor(
-        &self,
-        program: &Arc<ExpressionProgram>,
-        next: Box<dyn PipelineNode>,
-    ) -> Result<Box<dyn Transform>> {
-        self.inner.build_expression_executor(program, next)
-    }
-
-    fn build_sink(&self, sink: &DataSink) -> Result<Box<dyn Sink>> {
-        self.inner.build_sink(sink)
-    }
-
-    fn build_streaming_sink(
+    fn build_resumable_sink(
         &self,
         sink: &DataSink,
-        output: flume::Sender<DataChunkView>,
-    ) -> Result<Box<dyn Sink>> {
-        self.inner.build_streaming_sink(sink, output)
+    ) -> Result<Box<dyn crate::operators::sink::ResumableSinkKernel>> {
+        self.inner.build_resumable_sink(sink)
+    }
+
+    fn build_batch_processor(
+        &self,
+        program: &Arc<ExpressionProgram>,
+    ) -> Result<Box<dyn crate::pipeline::resumable::BatchProcessor>> {
+        self.inner.build_batch_processor(program)
+    }
+
+    fn prepare_pipeline_operator_with_context(
+        &self,
+        node: &Arc<common::protocol::PhysicalPlanNode>,
+        metadata: Arc<crate::pipeline::resumable::OperatorMetadata>,
+        phases: &[common::protocol::pipeline_graph::PipelinePhase],
+        context: &crate::pipeline::resumable::executable::OperatorPreparationContext,
+    ) -> Result<Arc<dyn crate::pipeline::resumable::executable::PipelineOperatorState>> {
+        self.inner
+            .prepare_pipeline_operator_with_context(node, metadata, phases, context)
     }
 }
 

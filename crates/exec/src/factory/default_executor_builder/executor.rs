@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use crate::expression::executor::ExpressionExecutor;
-use crate::operators::sink::{CollectSink, DiscardSink, WriteSink};
 use crate::operators::source::scan::ScanWorkerState;
 use crate::operators::transform::limit::resumable::LimitPipelineState;
 use crate::pipeline::resumable::{BatchProcessor, BatchProcessorState, OperatorInputPort,
-                                 OperatorMetadata, executable::PipelineOperatorState};
-use crate::pipeline::{DataChunkView, PipelineNode, Sink, Source, Transform};
+                                 OperatorMetadata, executable::{OperatorPreparationContext, PipelineOperatorState}};
+use crate::pipeline::Source;
 use crate::runtime::ExecutorBuilder;
 use crate::runtime::filter::{RuntimeFilterDecisionPolicy, RuntimeFilterFactory, RuntimeFilterSet};
 use common::Result;
@@ -18,7 +16,7 @@ use error::VeinError;
 use functions::FunctionRegistry;
 use types::ColumnId;
 
-use super::DefaultExecutorBuilder;
+use super::{DefaultExecutorBuilder, resumable};
 use crate::factory::scan_partition::partition_source;
 
 #[async_trait::async_trait]
@@ -44,9 +42,37 @@ impl ExecutorBuilder for DefaultExecutorBuilder {
                 }
                 Ok(Arc::new(LimitPipelineState::new(*spec, metadata)?))
             }
+            PhysicalPlanOperator::Join { .. } => Err(VeinError::planning(
+                "resumable join preparation requires query-scoped resources", None)),
             _ => Err(VeinError::unsupported(format!(
                 "resumable phases are not yet provided for '{}'", node.operator.data_flow().operator), None)),
         }
+    }
+
+    fn prepare_pipeline_operator_with_context(
+        &self, node: &Arc<PhysicalPlanNode>, metadata: Arc<OperatorMetadata>,
+        phases: &[PipelinePhase], context: &OperatorPreparationContext,
+    ) -> Result<Arc<dyn PipelineOperatorState>> {
+        if let Some(state) = resumable::prepare(self, node, Arc::clone(&metadata), phases, context)? {
+            return Ok(state);
+        }
+        if let PhysicalPlanOperator::Join { probe, plan, .. } = &node.operator {
+            let residual: Option<Arc<dyn BatchProcessor>> = plan.residual.as_ref()
+                .map(|residual| self.build_batch_processor(&residual.program).map(Arc::from)).transpose()?;
+            let runtime_filters = crate::operators::join::hash_join::resumable::JoinRuntimeFilterPublication::prepare(
+                self, probe, plan, context, metadata.node, node.operator.data_flow().operator,
+            )?;
+            let state = match runtime_filters {
+                Some(filters) => crate::operators::join::hash_join::resumable::JoinPipelineState::new_with_runtime_filters(
+                    plan.clone(), metadata, context.memory_tracker(), residual, Some(filters),
+                )?,
+                None => crate::operators::join::hash_join::resumable::JoinPipelineState::new(
+                    plan.clone(), metadata, context.memory_tracker(), residual,
+                )?,
+            };
+            return Ok(Arc::new(state));
+        }
+        self.prepare_pipeline_operator(node, metadata, phases)
     }
 
     fn build_batch_processor(&self, program: &Arc<ExpressionProgram>)
@@ -136,43 +162,10 @@ impl ExecutorBuilder for DefaultExecutorBuilder {
         Arc::clone(&self.runtime_filter_policy)
     }
 
-    fn build_expression_executor(
-        &self,
-        program: &Arc<ExpressionProgram>,
-        next: Box<dyn PipelineNode>,
-    ) -> Result<Box<dyn Transform>> {
-        Ok(Box::new(ExpressionExecutor::new(
-            Arc::clone(program),
-            Arc::clone(&self.expression_kernels),
-            Arc::clone(&self.registry),
-            next,
-        )))
-    }
-
-    fn build_sink(&self, sink: &DataSink) -> Result<Box<dyn Sink>> {
-        match sink {
-            DataSink::Discard => Ok(Box::new(DiscardSink::new())),
-            DataSink::Client { schema } => Ok(Box::new(CollectSink::new(Arc::new(schema.to_arrow())))),
-            DataSink::Storage(target) => {
-                let storage = self.storage.as_ref().ok_or_else(|| {
-                    VeinError::internal("WRITE requires a configured table storage backend")
-                })?;
-                Ok(Box::new(WriteSink::new(target.clone(), Arc::clone(storage))?))
-            }
-        }
-    }
-
-    fn build_streaming_sink(
+    fn build_resumable_sink(
         &self,
         sink: &DataSink,
-        output: flume::Sender<DataChunkView>,
-    ) -> Result<Box<dyn Sink>> {
-        match sink {
-            DataSink::Client { schema } => Ok(Box::new(CollectSink::with_sender(
-                Arc::new(schema.to_arrow()),
-                output,
-            ))),
-            _ => self.build_sink(sink),
-        }
+    ) -> Result<Box<dyn crate::operators::sink::ResumableSinkKernel>> {
+        self.build_resumable_sink_kernel(sink)
     }
 }

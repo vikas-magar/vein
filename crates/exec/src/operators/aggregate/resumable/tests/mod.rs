@@ -1,9 +1,16 @@
-use super::super::{AggregateSink, AGGREGATE_BATCH_ROWS};
+use super::super::{AGGREGATE_BATCH_ROWS, AggregateSink};
 use crate::pipeline::resumable::OperatorStep;
 use arrow::array::{ArrayRef, Int64Array};
 use common::protocol::{AggOpCode, AggregatePlan};
 use std::sync::Arc;
 use types::VeinDataType;
+
+mod bounded_output;
+mod distinct;
+mod grouping_sets;
+mod lifecycle;
+mod numeric;
+mod support;
 
 #[test]
 fn aggregate_output_cursor_yields_bounded_batches_and_preserves_results() {

@@ -2,7 +2,9 @@
 
 mod config;
 mod executor;
+mod resumable;
 mod source;
+mod sink;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

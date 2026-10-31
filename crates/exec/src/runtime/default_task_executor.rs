@@ -3,15 +3,15 @@
 use async_trait::async_trait;
 use common::Result;
 use common::cancellation::CancellationToken;
-use common::identifiers::{IntermediateSourceId, QueryId};
-use common::protocol::{DataSink, ExecuteTask};
-use error::VeinError;
-use std::sync::{Arc, Mutex};
-
+use common::protocol::ExecuteTask;
+use std::sync::Arc;
 use crate::pipeline::DataChunkView;
-use crate::runtime::checkpoint::{CheckpointTaskResult, IntermediateRelation};
+
+use crate::runtime::checkpoint::CheckpointTaskResult;
 
 use super::{DefaultTaskExecutor, QueryExecutionResources, TaskExecutor, TaskResult};
+
+mod checkpoint;
 
 #[async_trait]
 impl TaskExecutor for DefaultTaskExecutor {
@@ -30,10 +30,8 @@ impl TaskExecutor for DefaultTaskExecutor {
     }
 
     async fn execute(&self, task: &ExecuteTask, cancel: CancellationToken) -> Result<TaskResult> {
-        self.execute_with_output(task, cancel, |builder, sink, _memory| {
-            builder.build_sink(sink)
-        })
-            .await
+        let resources = self.create_query_resources(task, cancel)?;
+        super::execution::execute(self, task, resources, super::execution::OutputDelivery::Collect).await
     }
 
     async fn execute_with_resources(
@@ -41,10 +39,7 @@ impl TaskExecutor for DefaultTaskExecutor {
         task: &ExecuteTask,
         resources: Arc<QueryExecutionResources>,
     ) -> Result<TaskResult> {
-        self.execute_with_output_and_resources(task, resources, |builder, sink, _| {
-            builder.build_sink(sink)
-        })
-            .await
+        super::execution::execute(self, task, resources, super::execution::OutputDelivery::Collect).await
     }
 
     async fn execute_to_checkpoint(
@@ -62,49 +57,7 @@ impl TaskExecutor for DefaultTaskExecutor {
         task: &ExecuteTask,
         resources: Arc<QueryExecutionResources>,
     ) -> Result<CheckpointTaskResult> {
-        let relation_slot = Arc::new(Mutex::new(None));
-        let slot = Arc::clone(&relation_slot);
-        let result = self
-            .execute_with_output_and_resources(
-                task,
-                Arc::clone(&resources),
-                move |_builder, sink, memory| {
-                    let DataSink::Client { schema } = sink else {
-                        return Err(VeinError::planning(
-                            "checkpoint output requires a client-result task",
-                            None,
-                        ));
-                    };
-                    let relation =
-                        IntermediateRelation::new(Arc::new(schema.to_arrow()), memory.clone());
-                    *slot
-                        .lock()
-                        .map_err(|_| VeinError::internal("checkpoint result slot poisoned"))? =
-                        Some(relation.clone());
-                    Ok(Box::new(relation.sink()))
-                },
-            )
-            .await?;
-        let relation = relation_slot
-            .lock()
-            .map_err(|_| VeinError::internal("checkpoint result slot poisoned"))?
-            .take()
-            .ok_or_else(|| VeinError::internal("checkpoint task completed without a relation"))?;
-        Ok(CheckpointTaskResult {
-            relation,
-            row_count: result.row_count,
-            metrics: result.metrics,
-        })
-    }
-
-    fn register_intermediate_source(
-        &self,
-        query_id: QueryId,
-        source_id: IntermediateSourceId,
-        relation: IntermediateRelation,
-    ) -> common::Result<crate::runtime::checkpoint::IntermediateSourceRegistration> {
-        self.intermediate_sources
-            .register(query_id, source_id, relation)
+        checkpoint::execute(self, task, resources).await
     }
 
     async fn execute_streaming(
@@ -113,10 +66,8 @@ impl TaskExecutor for DefaultTaskExecutor {
         cancel: CancellationToken,
         output: flume::Sender<DataChunkView>,
     ) -> Result<TaskResult> {
-        self.execute_with_output(task, cancel, move |builder, sink, _memory| {
-            builder.build_streaming_sink(sink, output)
-        })
-            .await
+        let resources = self.create_query_resources(task, cancel)?;
+        super::execution::execute(self, task, resources, super::execution::OutputDelivery::Stream(output)).await
     }
 
     async fn execute_streaming_with_resources(
@@ -125,9 +76,6 @@ impl TaskExecutor for DefaultTaskExecutor {
         output: flume::Sender<DataChunkView>,
         resources: Arc<QueryExecutionResources>,
     ) -> Result<TaskResult> {
-        self.execute_with_output_and_resources(task, resources, move |builder, sink, _memory| {
-            builder.build_streaming_sink(sink, output)
-        })
-            .await
+        super::execution::execute(self, task, resources, super::execution::OutputDelivery::Stream(output)).await
     }
 }

@@ -60,15 +60,23 @@ fn closing_execution_releases_spill_runs_after_the_last_owner() {
 #[tokio::test]
 async fn cancellation_unregisters_checkpoints_before_the_stream_owner_is_dropped() {
     use common::identifiers::IntermediateSourceId;
-    let (executor, task, resources) = scoped_task();
+    let (executor, mut task, resources) = scoped_task();
+    let input_id = IntermediateSourceId::new();
+    let schema = int64_schema();
+    let (_input_registration, _) = super::super::checkpoint_resumable::register_input(
+        &resources, input_id, vec![2, 4],
+    ).await;
+    task.plan = plan_with_input(
+        &task,
+        super::super::checkpoint_resumable::source_node(&schema, input_id),
+    );
     let checkpoint = executor.execute_to_checkpoint_with_resources(&task, Arc::clone(&resources)).await.unwrap();
     let source = IntermediateSourceId::new();
-    let registration = executor.register_intermediate_source(task.query_id, source, checkpoint.relation).unwrap();
-    let cleanup = resources.retain_until_cancel(registration).unwrap();
+    let cleanup = resources.register_intermediate_source(source, checkpoint.relation).unwrap();
     assert!(resources.memory_used_bytes() > 0);
-    assert!(executor.intermediate_sources.source(task.query_id, source).is_ok());
+    assert!(resources.intermediate_source(source).is_ok());
     resources.cancel();
-    assert!(executor.intermediate_sources.source(task.query_id, source).is_err());
+    assert!(resources.intermediate_source(source).is_err());
     assert_eq!(resources.memory_used_bytes(), 0);
     drop(cleanup);
 }

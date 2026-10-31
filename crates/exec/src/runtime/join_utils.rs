@@ -9,14 +9,14 @@ use crate::operators::join::{JoinKeys, JoinType, OutputColumn};
 use types::VeinDataType;
 
 
-pub(super) fn join_keys(columns: &[u32]) -> JoinKeys {
+pub(crate) fn join_keys(columns: &[u32]) -> JoinKeys {
     JoinKeys::new(columns.iter().map(|column| *column as usize).collect())
 }
 
 /// A plan's join flavour as the operator's.
 ///
 /// Semi and anti emit each qualifying probe row once and expose no build columns.
-pub(super) fn join_type(kind: JoinKind) -> Result<JoinType> {
+pub(crate) fn join_type(kind: JoinKind) -> Result<JoinType> {
     Ok(match kind {
         JoinKind::Inner => JoinType::Inner,
         JoinKind::Left => JoinType::Left,
@@ -33,7 +33,7 @@ pub(super) fn join_type(kind: JoinKind) -> Result<JoinType> {
 }
 
 /// A plan's output layout as the operator's.
-pub(super) fn join_outputs(outputs: &[JoinOutput]) -> Vec<OutputColumn> {
+pub(crate) fn join_outputs(outputs: &[JoinOutput]) -> Vec<OutputColumn> {
     outputs
         .iter()
         .map(|output| match output {
@@ -44,6 +44,6 @@ pub(super) fn join_outputs(outputs: &[JoinOutput]) -> Vec<OutputColumn> {
 }
 
 /// Arrow types for one side's columns; a joined null column needs one.
-pub(super) fn join_types(types: &[VeinDataType]) -> Vec<DataType> {
+pub(crate) fn join_types(types: &[VeinDataType]) -> Vec<DataType> {
     types.iter().map(DataType::from).collect()
 }

@@ -11,6 +11,21 @@ impl Core {
         }
     }
     pub fn terminate(&self, terminal: Terminal, error: Option<VeinError>) {
+        self.terminate_inner(terminal, error, true);
+    }
+
+    /// Closes a fully drained task-local buffer without closing its parent query.
+    pub fn close_after_drain(&self) -> Result<()> {
+        let state = self.lock();
+        if !self.complete(&state) {
+            return Err(VeinError::invalid_input("result buffer cannot finish before all output is drained"));
+        }
+        drop(state);
+        self.terminate_inner(Terminal::Closed, None, false);
+        Ok(())
+    }
+
+    fn terminate_inner(&self, terminal: Terminal, error: Option<VeinError>, close_query: bool) {
         let error = error.map(|error| match self.query.get() {
             Some(query) => VeinError::from_shared(query.record_failure(error)),
             None => error,
@@ -30,7 +45,7 @@ impl Core {
         // Payload leases, user-owned arrays and callbacks are released outside locks.
         drop(retired);
         self.notify_ready();
-        if let Some(query) = self.query.get() {
+        if close_query && let Some(query) = self.query.get() {
             match terminal {
                 Terminal::Closed => query.close_query(),
                 _ if !query.cancellation().is_cancelled() => query.cancel(),

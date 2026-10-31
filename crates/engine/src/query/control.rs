@@ -22,6 +22,14 @@ impl QueryControl {
     pub fn status(&self) -> QueryStatus { self.resources.query_status() }
     /// Bounded observed counters; no fabricated completion percentage.
     pub fn progress(&self) -> QueryProgress { self.resources.query_progress() }
+    /// Records time spent converting a result view into client wire bytes.
+    pub fn record_encoding_ns(&self, elapsed_ns: u64) {
+        self.resources.telemetry().record_encoding(elapsed_ns);
+    }
+    /// Records time spent handing encoded bytes to the client transport.
+    pub fn record_transport_ns(&self, elapsed_ns: u64) {
+        self.resources.telemetry().record_transport(elapsed_ns);
+    }
     /// Requests cooperative cancellation and wakes a pending fetch.
     pub fn cancel(&self) { self.resources.cancel(); }
     /// Retains the original categorized error and its typed source chain.

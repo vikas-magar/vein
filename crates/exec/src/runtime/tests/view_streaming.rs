@@ -115,7 +115,10 @@ async fn view_results_stream_without_retention_and_propagate_cancellation_and_ch
         .execute_streaming(&task(), CancellationToken::new(), sender)
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("client result channel closed"));
+    assert!(
+        error.to_string().contains("task output channel closed"),
+        "unexpected channel failure: {error:?}"
+    );
     let cancel = CancellationToken::new();
     cancel.cancel();
     assert!(matches!(

@@ -21,8 +21,16 @@ fn large_probe_batches_do_not_poll_downstream_for_every_row() {
     let mut batch = Vec::new();
     let limit = cursor.reserve_candidates(&mut batch).unwrap();
     let mut calls = 0;
-    assert!(cursor.next_batch(&mut batch, limit, || { calls += 1; false }).unwrap());
-    assert_eq!(batch.len(), 20_000);
+    let mut matched = 0;
+    while cursor.next_batch(&mut batch, limit, || {
+        calls += 1;
+        false
+    }).unwrap() {
+        assert!(!batch.is_empty());
+        assert!(batch.len() <= limit);
+        matched += batch.len();
+    }
+    assert_eq!(matched, 20_000);
     assert!(calls < 100, "control checks must follow the work quantum: {calls}");
     assert_eq!(cursor.metrics.control_polls, calls);
 }
@@ -37,7 +45,10 @@ fn batched_polling_stops_an_adversarial_chain_within_its_work_bound() {
     let mut batch = Vec::new();
     cursor.reserve_candidates(&mut batch).unwrap();
     let mut polls = 0;
-    assert!(!cursor.next_batch(&mut batch, 10_000, || { polls += 1; polls >= 2 }).unwrap());
+    assert!(!cursor.next_batch(&mut batch, 10_000, || {
+        polls += 1;
+        polls >= 2
+    }).unwrap());
     assert!(cursor.examined <= 1024);
     assert!(batch.is_empty());
 }

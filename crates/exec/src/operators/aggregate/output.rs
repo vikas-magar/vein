@@ -1,5 +1,5 @@
-use super::*;
 use super::init::create_aggregate_states;
+use super::*;
 
 impl AggregateSink {
     pub(super) fn release_group_state(&mut self) {
@@ -19,6 +19,7 @@ impl AggregateSink {
         self.memory.shrink(reserved);
     }
 
+    #[cfg(test)]
     pub(crate) fn metrics(&self) -> AggregateMetrics {
         self.metrics
     }
@@ -29,7 +30,8 @@ impl AggregateSink {
         self.finish_with(AGGREGATE_BATCH_ROWS, |batch| {
             output.push(batch);
             Ok(())
-        }).await?;
+        })
+        .await?;
         Ok(output)
     }
 

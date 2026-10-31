@@ -1,10 +1,12 @@
 use super::super::executable::ExecutablePipeline;
 use super::super::executor::{PipelineExecutor, ResumeToken};
-use super::SchedulerStep;
+use super::{PipelineTaskMetrics, SchedulerStep};
+use crate::pipeline::resumable::WaitCategory;
 use common::{Result, VeinError};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::Waker;
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TaskState { Dependencies, Ready, Running, Registering, Parked, Finished }
@@ -13,12 +15,17 @@ pub(super) enum Terminal { Cancelled, Failed }
 
 pub(super) struct Task<G> {
     pub definition: Arc<ExecutablePipeline>,
+    pub worker_slot: usize,
+    pub metrics: Option<Arc<PipelineTaskMetrics>>,
     pub state: TaskState,
     pub executor: Option<PipelineExecutor>,
     pub token: Option<ResumeToken>,
     pub registration: Option<G>,
     pub generation: u64,
     pub notified: bool,
+    pub wait_started: Option<Instant>,
+    pub wait_stage: usize,
+    pub wait_category: WaitCategory,
 }
 
 pub(super) struct State<G> {

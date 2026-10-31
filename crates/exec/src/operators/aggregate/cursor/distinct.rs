@@ -14,7 +14,9 @@ impl AggregateOutputCursor {
                     aggregate: collector.aggregate_index,
                     grouping_set: collector.grouping_set_id,
                     columns: collector.parent_columns,
-                    cursor: Box::new(AggregateOutputCursor::new(*collector.sink, self.batch_rows)),
+                    cursor: Box::new(AggregateOutputCursor::with_spill_config(
+                        *collector.sink, self.batch_rows, self.spill_config,
+                    )),
                 });
             } else { self.phase = Phase::Prepare; }
             if self.active.is_some() { self.phase = Phase::Distinct; }

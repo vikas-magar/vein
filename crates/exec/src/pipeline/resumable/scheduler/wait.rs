@@ -1,13 +1,12 @@
 use super::core::{Core, TaskState};
 use super::lease::Lease;
-use common::{Result, VeinError};
 use std::sync::{Arc, Weak};
-use std::task::{Wake, Waker};
+use std::task::Wake;
 
-struct TaskWake<G> {
-    core: Weak<Core<G>>,
-    id: usize,
-    generation: u64,
+pub(super) struct TaskWake<G> {
+    pub(super) core: Weak<Core<G>>,
+    pub(super) id: usize,
+    pub(super) generation: u64,
 }
 
 impl<G: Send + 'static> Wake for TaskWake<G> {
@@ -18,7 +17,7 @@ impl<G: Send + 'static> Wake for TaskWake<G> {
         let Some(core) = self.core.upgrade() else {
             return;
         };
-        let notify = {
+        let (notify, wake) = {
             let mut state = core.lock();
             if state.terminal.is_some() {
                 return;
@@ -29,17 +28,23 @@ impl<G: Send + 'static> Wake for TaskWake<G> {
             }
             match task.state {
                 TaskState::Registering => {
-                    task.notified = true;
-                    false
+                    if task.notified { (false, None) } else {
+                        task.notified = true;
+                        (false, take_wait(task))
+                    }
                 }
                 TaskState::Parked => {
                     task.state = TaskState::Ready;
+                    let wake = take_wait(task);
                     state.ready.push_back(self.id);
-                    true
+                    (true, wake)
                 }
-                _ => false,
+                _ => (false, None),
             }
         };
+        if let Some((metrics, stage, category, elapsed_ns)) = wake {
+            metrics.wake(stage, category, elapsed_ns);
+        }
         if notify {
             tracing::debug!(target: "vein.audit", event = "resumable_task_woken",
                 task_id = self.id, generation = self.generation, "resumable task woken");
@@ -48,27 +53,14 @@ impl<G: Send + 'static> Wake for TaskWake<G> {
     }
 }
 
-impl<G: Send + 'static> Lease<G> {
-    pub fn begin_wait(&mut self) -> Result<Option<Waker>> {
-        let mut state = self.core.lock();
-        if state.terminal.is_some() {
-            self.committed = true;
-            return Ok(None);
-        }
-        let task = &mut state.tasks[self.id];
-        task.generation = task
-            .generation
-            .checked_add(1)
-            .ok_or_else(|| VeinError::internal("scheduler wait generation overflow"))?;
-        task.state = TaskState::Registering;
-        task.notified = false;
-        Ok(Some(Waker::from(Arc::new(TaskWake {
-            core: Arc::downgrade(&self.core),
-            id: self.id,
-            generation: task.generation,
-        }))))
-    }
+fn take_wait<G>(task: &mut super::core::Task<G>) -> Option<(Arc<super::PipelineTaskMetrics>, usize, crate::pipeline::resumable::WaitCategory, u64)> {
+    let started = task.wait_started.take()?;
+    let metrics = task.metrics.as_ref()?.clone();
+    Some((metrics, task.wait_stage, task.wait_category,
+        started.elapsed().as_nanos().min(u64::MAX as u128) as u64))
+}
 
+impl<G: Send + 'static> Lease<G> {
     pub fn park(&mut self, registration: G) -> bool {
         let mut registration = Some(registration);
         let notify = {

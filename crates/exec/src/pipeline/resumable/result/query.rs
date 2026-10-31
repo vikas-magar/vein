@@ -13,6 +13,7 @@ impl ResultConsumer {
         })?;
         self.core.cancellation.set(subscription)
             .map_err(|_| VeinError::internal("result buffer cancellation already registered"))?;
+        self.core.record_buffer_snapshot();
         Ok(())
     }
 }

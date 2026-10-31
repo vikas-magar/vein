@@ -2,7 +2,7 @@ use crate::pipeline::DataChunkView;
 use common::{Result, VeinError};
 
 /// Shared row-window accounting for recursive and resumable LIMIT adapters.
-pub(super) struct LimitWindow {
+pub(crate) struct LimitWindow {
     offset: u64,
     count: u64,
     rows_seen: u64,
@@ -10,13 +10,13 @@ pub(super) struct LimitWindow {
 }
 
 impl LimitWindow {
-    pub(super) fn new(offset: u64, count: u64) -> Self {
+    pub(crate) fn new(offset: u64, count: u64) -> Self {
         Self { offset, count, rows_seen: 0, rows_emitted: 0 }
     }
 
-    pub(super) fn is_complete(&self) -> bool { self.rows_emitted >= self.count }
+    pub(crate) fn is_complete(&self) -> bool { self.rows_emitted >= self.count }
 
-    pub(super) fn apply(&mut self, input: DataChunkView) -> Result<Option<DataChunkView>> {
+    pub(crate) fn apply(&mut self, input: DataChunkView) -> Result<Option<DataChunkView>> {
         if self.is_complete() || input.num_rows() == 0 { return Ok(None); }
         let rows = u64::try_from(input.num_rows())
             .map_err(|_| VeinError::internal("LIMIT input row count exceeds u64"))?;

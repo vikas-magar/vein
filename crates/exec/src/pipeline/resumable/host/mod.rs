@@ -15,6 +15,7 @@ mod query;
 
 pub use cooperative::CooperativeHost;
 use signal::Signal;
+use common::Result;
 
 /// Owns one scheduler invocation and cancels it when dropped.
 pub struct HostDriver<R: WaitRegistrar> {
@@ -57,6 +58,20 @@ impl<R: WaitRegistrar> HostDriver<R> {
 
     /// Retains cancellation access without retaining the driver.
     pub fn control(&self) -> HostControl<R> { HostControl(Arc::clone(&self.scheduler)) }
+}
+
+impl<R: WaitRegistrar + 'static> HostDriver<R> {
+    /// Runs the shared scheduler with the host policy selected for this target.
+    pub async fn run(self, workers: NonZeroUsize) -> Result<super::scheduler::SchedulerStep> {
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.run_native(workers).await }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut host = cooperative::TokioYieldHost;
+            let _ = workers;
+            self.run_cooperative(&mut host).await
+        }
+    }
 }
 
 impl<R: WaitRegistrar> Drop for HostDriver<R> {

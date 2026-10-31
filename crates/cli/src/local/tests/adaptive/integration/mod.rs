@@ -112,15 +112,15 @@ impl exec::runtime::TaskExecutor for FailsSecondCheckpoint {
         }
         self.inner.execute_to_checkpoint_with_resources(task, resources).await
     }
-    fn register_intermediate_source(&self, query: common::identifiers::QueryId,
-                                    source: common::identifiers::IntermediateSourceId, relation: exec::runtime::checkpoint::IntermediateRelation)
-                                    -> common::Result<exec::runtime::checkpoint::IntermediateSourceRegistration> {
-        self.inner.register_intermediate_source(query, source, relation)
-    }
     async fn execute_streaming_with_resources(&self, task: &common::protocol::ExecuteTask,
                                               output: flume::Sender<exec::pipeline::DataChunkView>,
                                               resources: Arc<exec::runtime::QueryExecutionResources>) -> common::Result<exec::runtime::TaskResult> {
         self.inner.execute_streaming_with_resources(task, output, resources).await
+    }
+    async fn execute_streaming(&self, task: &common::protocol::ExecuteTask,
+                               cancel: common::cancellation::CancellationToken,
+                               output: flume::Sender<exec::pipeline::DataChunkView>) -> common::Result<exec::runtime::TaskResult> {
+        self.inner.execute_streaming(task, cancel, output).await
     }
 }
 

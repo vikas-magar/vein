@@ -28,3 +28,16 @@ impl<R: WaitRegistrar> HostDriver<R> {
         }
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct TokioYieldHost;
+
+#[cfg(target_arch = "wasm32")]
+impl CooperativeHost for TokioYieldHost {
+    fn yield_control(&mut self) -> impl Future<Output=Result<()>> {
+        async {
+            tokio::task::yield_now().await;
+            Ok(())
+        }
+    }
+}

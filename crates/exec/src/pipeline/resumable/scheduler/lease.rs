@@ -1,7 +1,12 @@
 use super::super::executable::ExecutablePipeline;
 use super::super::executor::{PipelineExecutor, ResumeToken};
 use super::core::{Core, TaskState, Terminal};
+use super::PipelineTaskMetrics;
+use crate::pipeline::resumable::WaitCategory;
+use common::{Result, VeinError};
 use std::sync::Arc;
+use std::task::Waker;
+use std::time::Instant;
 
 /// Removing local state from its slot is the exclusive execution lease.
 /// Unwinding a worker turn terminates the scheduler rather than orphaning a task.
@@ -9,6 +14,7 @@ pub(super) struct Lease<G> {
     pub core: Arc<Core<G>>,
     pub id: usize,
     pub definition: Arc<ExecutablePipeline>,
+    pub metrics: Option<Arc<PipelineTaskMetrics>>,
     pub executor: Option<PipelineExecutor>,
     pub token: Option<ResumeToken>,
     pub registration: Option<G>,
@@ -29,6 +35,7 @@ impl<G> Core<G> {
             core: Arc::clone(self),
             id,
             definition: Arc::clone(&task.definition),
+            metrics: task.metrics.clone(),
             executor: task.executor.take(),
             token: task.token.take(),
             registration: task.registration.take(),
@@ -37,7 +44,26 @@ impl<G> Core<G> {
     }
 }
 
-impl<G> Lease<G> {
+impl<G: Send + 'static> Lease<G> {
+    pub fn begin_wait(&mut self, stage: usize, category: WaitCategory) -> Result<Option<Waker>> {
+        let mut state = self.core.lock();
+        if state.terminal.is_some() {
+            self.committed = true;
+            return Ok(None);
+        }
+        let task = &mut state.tasks[self.id];
+        task.generation = task.generation.checked_add(1)
+            .ok_or_else(|| VeinError::internal("scheduler wait generation overflow"))?;
+        task.state = TaskState::Registering;
+        task.notified = false;
+        task.wait_started = Some(Instant::now());
+        task.wait_stage = stage;
+        task.wait_category = category;
+        Ok(Some(Waker::from(Arc::new(super::wait::TaskWake {
+            core: Arc::downgrade(&self.core), id: self.id, generation: task.generation,
+        }))))
+    }
+
     pub fn requeue(&mut self) -> bool {
         let mut state = self.core.lock();
         self.committed = true;

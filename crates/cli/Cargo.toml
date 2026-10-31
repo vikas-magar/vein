@@ -13,6 +13,7 @@ engine = { path = "../engine" }
 exec = { path = "../exec" }
 parquet-connector = { path = "../parquet-connector" }
 plan = { path = "../plan" }
+result-encoding = { path = "../result-encoding" }
 physical = { path = "../physical" }
 functions = { path = "../functions" }
 storage = { path = "../storage", features = ["opendal-fs"] }

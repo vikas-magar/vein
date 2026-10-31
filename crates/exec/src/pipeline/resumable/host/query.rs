@@ -10,6 +10,7 @@ impl<R: WaitRegistrar + 'static> HostDriver<R> {
             return Err(VeinError::invalid_input("host already belongs to a query scope"));
         }
         let resources = Arc::downgrade(&scope);
+        self.scheduler.bind_query(&scope)?;
         self.scheduler.observe_failure(Arc::new(move |error| {
             if let Some(scope) = resources.upgrade() {
                 scope.record_failure(VeinError::from_shared(error));

@@ -1,6 +1,6 @@
 use super::*;
-use exec::operators::sink::DiscardSink;
 use exec::pipeline::Source;
+use futures::StreamExt;
 
 /// [`Source::bytes_read`] feeds the runtime's task metrics, so a scan that read
 /// storage must never report zero, and reading an extra file must report more
@@ -11,23 +11,23 @@ async fn scan_reports_bytes_read_from_storage() {
     let small = write_parquet(dir.path(), "part-0.parquet", 1_024);
     let large = write_parquet(dir.path(), "part-1.parquet", 8_192);
 
-    let mut one = scan_over(dir.path(), &[("part-0.parquet", small.clone())]);
-    one.execute(&mut DiscardSink::new())
-        .await
-        .expect("scan one file");
+    let one = scan_over(dir.path(), &[("part-0.parquet", small.clone())]);
+    let mut cursor = one.cursor();
+    while let Some(batch) = cursor.next().await { batch.expect("scan one file"); }
+    drop(cursor);
     let one_bytes = one.bytes_read();
     assert!(
         one_bytes > 0,
         "a completed scan must report the bytes it read, not the default zero"
     );
 
-    let mut both = scan_over(
+    let both = scan_over(
         dir.path(),
         &[("part-0.parquet", small), ("part-1.parquet", large)],
     );
-    both.execute(&mut DiscardSink::new())
-        .await
-        .expect("scan two files");
+    let mut cursor = both.cursor();
+    while let Some(batch) = cursor.next().await { batch.expect("scan two files"); }
+    drop(cursor);
     let both_bytes = both.bytes_read();
     assert!(
         both_bytes > one_bytes,

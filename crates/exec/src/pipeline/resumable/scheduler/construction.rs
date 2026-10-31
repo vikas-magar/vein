@@ -21,13 +21,12 @@ impl<G> Core<G> {
         let mut remaining_workers = vec![0; count];
         for pipeline in plan.pipelines() {
             let id = pipeline.id().0;
-            let width = if pipeline.parallelism() == ParallelismCapability::Serial {
-                1
-            } else {
-                workers.get()
+            let width = match pipeline.parallelism() {
+                ParallelismCapability::Serial | ParallelismCapability::SerialWithCombine => 1,
+                ParallelismCapability::Independent | ParallelismCapability::CombineLocalState => workers.get(),
             };
             remaining_workers[id] = width;
-            for _ in 0..width {
+            for worker_slot in 0..width {
                 let index = tasks.len();
                 pipeline_tasks[id].push(index);
                 let state = if prerequisites[id] == 0 {
@@ -38,12 +37,17 @@ impl<G> Core<G> {
                 };
                 tasks.push(Task {
                     definition: Arc::clone(pipeline),
+                    worker_slot,
+                    metrics: None,
                     state,
                     executor: None,
                     token: None,
                     registration: None,
                     generation: 0,
                     notified: false,
+                    wait_started: None,
+                    wait_stage: 0,
+                    wait_category: crate::pipeline::resumable::WaitCategory::Other,
                 });
             }
         }

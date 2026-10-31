@@ -17,10 +17,15 @@ impl QueryExecutionResources {
     }
     /// Records failure before component teardown publishes cancellation.
     pub(crate) fn record_failure(&self, error: VeinError) -> Arc<VeinError> {
-        self.lifecycle.fail(error)
+        let failure = self.lifecycle.fail(error);
+        self.report_metrics("failed");
+        failure
     }
     /// Records drained output or a confirmed write receipt before scope release.
-    pub fn finish_query(&self, receipt: Option<WriteReceipt>) { self.lifecycle.finish(receipt); }
+    pub fn finish_query(&self, receipt: Option<WriteReceipt>) {
+        self.lifecycle.finish(receipt);
+        self.report_metrics("finished");
+    }
     /// Closes result ownership, preserving a pre-existing terminal outcome.
     pub fn close_query(&self) {
         self.lifecycle.terminate(QueryStatus::Closed, None);

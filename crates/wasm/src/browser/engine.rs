@@ -1,6 +1,8 @@
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use engine::local::LocalQueryEngine;
+use engine::query::QueryControl;
 use storage::StorageObjectPath;
 use wasm_bindgen::prelude::*;
 
@@ -14,19 +16,27 @@ pub struct BrowserEngine {
     files: FileIndex,
     registry: Arc<BrowserFiles>,
     pub(super) engine: Option<LocalQueryEngine>,
+    pub(super) active_query: RefCell<Option<super::query::ActiveQuery>>,
+    pub(super) active_control: RefCell<Option<(String, QueryControl)>>,
 }
 
 #[wasm_bindgen]
 impl BrowserEngine {
     /// Version of the acknowledged, packet-oriented query transport contract.
     #[wasm_bindgen(js_name = resultProtocol)]
-    pub fn result_protocol(&self) -> u32 { 1 }
+    pub fn result_protocol(&self) -> u32 { 2 }
 
     /// Creates a file registry. Register selected files before executing queries.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Result<BrowserEngine, JsValue> {
         super::panic_hook::install();
-        Ok(Self { files: Arc::default(), registry: Arc::new(BrowserFiles::new()?), engine: None })
+        Ok(Self {
+            files: Arc::default(),
+            registry: Arc::new(BrowserFiles::new()?),
+            engine: None,
+            active_query: RefCell::new(None),
+            active_control: RefCell::new(None),
+        })
     }
 
     /// Registers a root-relative file and its metadata without reading its payload.

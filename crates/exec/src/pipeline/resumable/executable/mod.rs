@@ -7,7 +7,7 @@ mod properties;
 mod builder;
 mod validation;
 
-pub use factory::{PipelineOperatorProvider, PipelineOperatorState};
+pub use factory::{OperatorPreparationContext, PipelineOperatorProvider, PipelineOperatorState};
 pub use stage::ExecutableStage;
 pub use pipeline::{ExecutablePipeline, PipelineInstance};
 pub use properties::ResolvedPipelineProperties;

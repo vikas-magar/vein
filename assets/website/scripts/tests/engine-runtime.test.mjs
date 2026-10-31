@@ -3,7 +3,7 @@ import test from "node:test";
 import { createEngineRuntime } from "../../public/worker/engine-runtime.mjs";
 import { tableFiles } from "../../public/worker/table-files.mjs";
 
-function fixture({ failRegister = false, failInit = false, panic = false, protocol = 1 } = {}) {
+function fixture({ failRegister = false, failInit = false, panic = false, protocol = 2, autoAck = { value: true } } = {}) {
   const messages = [];
   const engines = [];
   let reportPanic;
@@ -14,26 +14,34 @@ function fixture({ failRegister = false, failInit = false, panic = false, protoc
     resultProtocol() { return protocol; }
     takeIoStatistics() { return { readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0 }; }
     free() { this.freed = true; }
-    async query(query, consume) {
+    async startQuery(query, packetLimit) {
       if (panic) {
         reportPanic("checkpoint statistics: missing host runtime");
         throw new WebAssembly.RuntimeError("unreachable");
       }
-      await consume(new Uint8Array([9, 1, 2, 8]).subarray(1, 3));
+      this.queryText = query; this.packetLimit = packetLimit;
+      this.packets = [new Uint8Array([9, 1, 2, 8]).subarray(1, 3)];
+      return "query-1";
     }
+    async fetchQueryPacket(executionId) {
+      assert.equal(executionId, "query-1");
+      return this.packets.shift() ?? null;
+    }
+    cancelQuery(executionId) { this.cancelled = executionId; this.packets = []; }
+    closeQuery(executionId) { this.closed = executionId; }
   }
   const receive = createEngineRuntime({
     loadModule: async () => ({ default: async () => { if (failInit) throw new Error("WASM startup failed"); },
       setPanicReporter: reporter => { reportPanic = reporter; }, BrowserEngine: Engine }),
     postMessage: (data, transfer) => {
       messages.push({ data, transfer });
-      if (data.type === "result-batch") queueMicrotask(() => receive({ type: "result-ack",
-        requestId: data.requestId, sequence: data.sequence, accepted: true }));
+      if (data.type === "result-batch" && autoAck.value) queueMicrotask(() => receive({ type: "result-ack",
+        requestId: data.requestId, executionId: data.executionId, sequence: data.sequence, accepted: true }));
     },
   });
   const files = [{ name: "part.parquet", webkitRelativePath: "tpch/part/part.parquet", size: 3,
     arrayBuffer() { throw new Error("File payload must not be read during registration"); } }];
-  return { receive, entries: tableFiles(files), messages, engines };
+  return { receive, entries: tableFiles(files), messages, engines, autoAck };
 }
 
 test("Worker load and query messages preserve request IDs and exact Arrow byte ranges", async () => {
@@ -50,8 +58,11 @@ test("Worker load and query messages preserve request IDs and exact Arrow byte r
   assert.equal(result.data.requestId, 2);
   assert.deepEqual([...new Uint8Array(result.data.buffer)], [1, 2]);
   assert.equal(result.transfer[0], result.data.buffer);
+  assert.equal(result.data.executionId, "query-1");
   assert.ok(messages.at(-1).data.engineMs >= 0);
   assert.equal(messages.at(-1).data.transport.maxPacketBytes, 2);
+  assert.equal(messages.at(-1).data.executionId, "query-1");
+  assert.equal(engines[0].closed, "query-1");
   const execution = messages.find(({ data }) => data.requestId === 2 && data.type === "progress");
   assert.deepEqual(execution.data.progress, { stage: "executing" });
 });
@@ -90,6 +101,24 @@ test("an outdated WASM package is rejected and freed before announcing readiness
   assert.equal(engines[0].freed, true);
   assert.equal(messages.some(({ data }) => data.type === "ready"), false);
   assert.match(messages.at(-1).data.message, /outdated/);
+});
+
+test("ACK-gated cancellation closes only the query and keeps the browser session reusable", async () => {
+  const { receive, entries, messages, engines, autoAck } = fixture({ autoAck: { value: false } });
+  await receive({ type: "load", entries, directoryName: "tpch", requestId: 1 });
+  const running = receive({ type: "query", query: "FROM part", requestId: 2 });
+  while (!messages.some(({ data }) => data.type === "result-batch")) await new Promise(resolve => setImmediate(resolve));
+  await receive({ type: "cancel-query", requestId: 2, executionId: "query-1" });
+  await running;
+  assert.equal(engines[0].cancelled, "query-1");
+  assert.equal(engines[0].closed, "query-1");
+  assert.equal(engines[0].freed, false);
+  assert.equal(messages.at(-1).data.type, "cancelled");
+
+  autoAck.value = true;
+  await receive({ type: "query", query: "FROM part", requestId: 3 });
+  assert.equal(messages.at(-1).data.type, "result");
+  assert.equal(engines.length, 1);
 });
 
 test("an executing inspection serializes WASM access and gives the next query priority", async () => {

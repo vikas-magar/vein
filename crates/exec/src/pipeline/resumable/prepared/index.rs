@@ -26,7 +26,11 @@ impl CanonicalPlanIndex {
     }
 
     pub(in crate::pipeline::resumable) fn id(&self, node: &Arc<PhysicalPlanNode>) -> Result<OperatorNodeId> {
-        self.ids.get(&(Arc::as_ptr(node) as usize)).copied()
+        self.id_from_pointer(Arc::as_ptr(node) as usize)
+    }
+
+    pub(in crate::pipeline::resumable) fn id_from_pointer(&self, pointer: usize) -> Result<OperatorNodeId> {
+        self.ids.get(&pointer).copied()
             .ok_or_else(|| VeinError::planning("pipeline stage is not owned by the canonical plan", None))
     }
 

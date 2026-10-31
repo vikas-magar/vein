@@ -19,10 +19,6 @@ impl<K: ExpressionKernelProvider + ?Sized + 'static> ExpressionProcessor<K> {
     pub(crate) fn fork(&self) -> Self {
         Self::new(Arc::clone(&self.program), Arc::clone(&self.kernels), Arc::clone(&self.functions))
     }
-    pub(crate) fn same_configuration(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.program, &other.program) && Arc::ptr_eq(&self.kernels, &other.kernels)
-            && Arc::ptr_eq(&self.functions, &other.functions)
-    }
     fn evaluate(&self, batch: DataChunkView) -> Result<Option<DataChunkView>> {
         if batch.num_rows() == 0 {
             return Ok(None);

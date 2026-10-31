@@ -17,3 +17,5 @@ assets
 assets/*
 !assets/website/
 !assets/website/**
+/.junie/
+/.codex/

@@ -3,10 +3,10 @@ mod distinct;
 mod spill;
 
 use super::*;
-use std::collections::VecDeque;
 use crate::pipeline::resumable::OperatorStep;
 use distinct::DistinctActive;
 use spill::SpillCursor;
+use std::collections::VecDeque;
 
 pub(super) enum Phase {
     Distinct,
@@ -19,14 +19,23 @@ pub(super) enum Phase {
 pub(in crate::operators::aggregate) struct AggregateOutputCursor {
     pub(super) sink: AggregateSink,
     batch_rows: NonZeroUsize,
+    spill_config: AggregateSpillExecutionConfig,
     phase: Phase,
     distinct: VecDeque<super::distinct::DistinctCollector>,
     active: Option<DistinctActive>,
 }
 impl AggregateOutputCursor {
-    pub(super) fn new(mut sink: AggregateSink, batch_rows: NonZeroUsize) -> Self {
+    pub(super) fn new(sink: AggregateSink, batch_rows: NonZeroUsize) -> Self {
+        Self::with_spill_config(sink, batch_rows, AggregateSpillExecutionConfig::default())
+    }
+
+    pub(super) fn with_spill_config(
+        mut sink: AggregateSink,
+        batch_rows: NonZeroUsize,
+        spill_config: AggregateSpillExecutionConfig,
+    ) -> Self {
         let distinct = std::mem::take(&mut sink.distinct_collectors).into();
-        Self { sink, batch_rows, phase: Phase::Distinct, distinct, active: None }
+        Self { sink, batch_rows, spill_config, phase: Phase::Distinct, distinct, active: None }
     }
     pub(in crate::operators::aggregate) fn step(&mut self) -> Result<OperatorStep<()>> {
         self.sink.tracker.check_cancelled()?;
@@ -40,7 +49,9 @@ impl AggregateOutputCursor {
                 } else {
                     self.sink.flush_current_run()?;
                     let runs = std::mem::take(&mut self.sink.spill_runs);
-                    self.phase = Phase::Spill(SpillCursor::new(&self.sink, runs, self.batch_rows)?);
+                    self.phase = Phase::Spill(SpillCursor::with_config(
+                        &self.sink, runs, self.batch_rows, self.spill_config,
+                    )?);
                 }
                 Ok(OperatorStep::Runnable)
             }

@@ -3,6 +3,7 @@ use super::lease::Lease;
 
 impl<G> Lease<G> {
     pub fn complete(&mut self) -> bool {
+        let metrics = self.metrics.clone();
         let mut state = self.core.lock();
         self.committed = true;
         if state.terminal.is_some() { return false; }
@@ -26,6 +27,7 @@ impl<G> Lease<G> {
             }
         }
         drop(state);
+        if let Some(metrics) = metrics { metrics.log_completed(); }
         tracing::debug!(target: "vein.audit", event = "resumable_pipeline_completed",
             pipeline_id = pipeline, workers, dependents, "resumable pipeline completed");
         true

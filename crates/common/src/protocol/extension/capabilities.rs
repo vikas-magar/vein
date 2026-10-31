@@ -81,6 +81,8 @@ pub struct OperatorCapabilities {
 pub enum ParallelismCapability {
     /// Only one instance may execute at a time.
     Serial,
+    /// One instance executes and its completed local state is published.
+    SerialWithCombine,
     /// Instances run independently and need no state combination.
     Independent,
     /// Instances return local state that the factory can safely combine.
@@ -165,4 +167,3 @@ fn partitioning_fits(requirement: &PartitioningRequirement, columns: usize) -> b
 fn columns_fit(columns: &[u32], schema_columns: usize) -> bool {
     !columns.is_empty() && columns.iter().all(|column| (*column as usize) < schema_columns)
 }
-

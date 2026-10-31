@@ -3,6 +3,7 @@ mod dependencies;
 mod readiness;
 mod waits;
 mod result;
+mod metrics;
 
 use super::execution::{
     fixture::prepared,

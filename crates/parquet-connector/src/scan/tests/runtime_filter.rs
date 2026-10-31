@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
-use exec::pipeline::Source;
 use exec::runtime::filter::RuntimeFilterSet;
 use common::statistics::{OperatorStatisticsIdentity, QueryStatisticsContext};
 
-use super::support::{Int64Collector, KeepIds, scan_config, scan_with_config, write_parquet};
+use super::support::{collect_scan, int64_values, KeepIds, scan_config, scan_with_config, write_parquet};
 
 #[tokio::test]
 async fn parquet_scan_applies_runtime_filter_before_emitting_projected_rows() {
@@ -32,14 +31,11 @@ async fn parquet_scan_applies_runtime_filter_before_emitting_projected_rows() {
         ids: Arc::from([3, 7, 42]),
     })], statistics);
     config.runtime_filters = filters.clone();
-    let mut scan = scan_with_config(config);
-    let mut sink = Int64Collector::default();
+    let scan = scan_with_config(config);
+    let rows = int64_values(collect_scan(&scan).await.expect("apply runtime filter during Parquet scan"))
+        .expect("read Int64 rows");
 
-    scan.execute(&mut sink)
-        .await
-        .expect("apply runtime filter during Parquet scan");
-
-    assert_eq!(sink.0, vec![3, 7, 42].into_iter().filter(|id| *id < 64).collect::<Vec<_>>());
+    assert_eq!(rows, vec![3, 7, 42]);
     assert!(filters.rows_seen() >= 64);
     assert!(filters.rows_kept() < filters.rows_seen());
     assert_eq!(

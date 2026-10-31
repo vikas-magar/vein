@@ -332,7 +332,7 @@ impl RuntimeFilter for JoinBloomFilter {
             ));
         }
         let join_keys = JoinKeys::new(column_positions.to_vec());
-        let (keys, _) = ChunkKeys::resolve_view(&join_keys, view)?;
+        let keys = ChunkKeys::resolve_view(&join_keys, view)?;
         let mut mask = BooleanBuilder::with_capacity(view.num_rows());
         for row in 0..view.num_rows() {
             let may_match = keys
@@ -527,19 +527,29 @@ impl HashTable {
     /// Keeping this beside the in-memory key encoder prevents spill partitioning
     /// from introducing a second, potentially incompatible key representation.
     pub fn hashes_for_view(view: &DataChunkView, keys: &JoinKeys) -> Result<Vec<u64>> {
-        let (resolved, _) = ChunkKeys::resolve_view(keys, view)?;
+        Self::hashes_and_nulls_for_view(view, keys).map(|(hashes, _)| hashes)
+    }
+
+    pub(crate) fn hashes_and_nulls_for_view(
+        view: &DataChunkView,
+        keys: &JoinKeys,
+    ) -> Result<(Vec<u64>, bool)> {
+        let resolved = ChunkKeys::resolve_view(keys, view)?;
         let mut hashes = Vec::new();
+        let mut has_null_keys = false;
         hashes.try_reserve_exact(view.num_rows()).map_err(|error| {
             VeinError::internal(format!("cannot reserve join spill hashes: {error}"))
         })?;
         for row in 0..view.num_rows() {
-            hashes.push(
-                resolved
-                    .hash_and_single_i64(row, view)?
-                    .map_or(FNV_OFFSET, |(hash, _)| hash),
-            );
+            match resolved.hash_and_single_i64(row, view)? {
+                Some((hash, _)) => hashes.push(hash),
+                None => {
+                    has_null_keys = true;
+                    hashes.push(FNV_OFFSET);
+                }
+            }
         }
-        Ok(hashes)
+        Ok((hashes, has_null_keys))
     }
 
     /// An empty table.
@@ -613,15 +623,6 @@ impl HashTable {
             tracker: tracker.clone(),
             memory,
         })
-    }
-
-    /// Create an empty worker-local table with the same key layout and budget.
-    pub(crate) fn fork_empty(&self) -> Result<Self> {
-        Self::with_memory_tracker(
-            self.build_keys.clone(),
-            self.probe_keys.clone(),
-            self.tracker.clone(),
-        )
     }
 
     fn key_chunk(&self, reference: BuildRowReference) -> Result<(&ChunkKeys, &DataChunkView)> {
@@ -732,7 +733,7 @@ impl HashTable {
                 .lease_retained_array(identity, bytes, "hash join retained arrays")?;
             Ok(lease)
         })?;
-        let (keys, key_access_us) = ChunkKeys::resolve_view(&self.build_keys, &chunk)?;
+        let (keys, key_access_us) = ChunkKeys::resolve_view_timed(&self.build_keys, &chunk)?;
         if self
             .keys_by_chunk
             .first()
@@ -1083,6 +1084,10 @@ impl HashTable {
         &self.chunks[chunk as usize]
     }
 
+    pub(crate) fn build_views(&self) -> &[DataChunkView] {
+        &self.chunks
+    }
+
     /// How many build chunks the table retains.
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
@@ -1092,6 +1097,17 @@ impl HashTable {
     pub fn build_row(&self, entry: u32) -> (u32, u32) {
         let entry = self.entries[entry as usize];
         (entry.chunk, entry.row)
+    }
+
+    /// Number of retained rows, including rows excluded from the hash index by NULL keys.
+    pub(crate) fn build_row_count(&self) -> usize {
+        self.entries.len().saturating_add(self.null_keyed.len())
+    }
+
+    /// Returns a retained build-row reference without allocating a full row list.
+    pub(crate) fn build_row_at(&self, index: usize) -> Option<(u32, u32)> {
+        self.entries.get(index).map(|entry| (entry.chunk, entry.row))
+            .or_else(|| self.null_keyed.get(index.saturating_sub(self.entries.len())).copied())
     }
 }
 

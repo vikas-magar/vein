@@ -56,7 +56,9 @@ impl PipelineInstance {
         self.stages[index] = None;
         *completed = true;
         let stage = &self.definition.stages[index];
-        if stage.capabilities.parallelism == ParallelismCapability::CombineLocalState {
+        if matches!(stage.capabilities.parallelism,
+            ParallelismCapability::CombineLocalState | ParallelismCapability::SerialWithCombine)
+        {
             stage.state.combine_stage(stage.definition.phase(), local)?;
         }
         Ok(())

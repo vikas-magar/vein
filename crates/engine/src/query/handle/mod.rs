@@ -72,5 +72,8 @@ impl<E: QueryExecution + ?Sized> Drop for QueryHandle<E> {
 
 struct CursorWait(Arc<QueryExecutionResources>);
 impl Drop for CursorWait {
-    fn drop(&mut self) { self.0.clear_cursor_waker(); }
+    fn drop(&mut self) {
+        self.0.telemetry().finish_consumer_wait();
+        self.0.clear_cursor_waker();
+    }
 }

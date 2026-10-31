@@ -3,7 +3,7 @@
 //! Organizes execution stages by streaming role:
 //! - [`source`]: Generates data chunks ([`ScanSource`](source::ScanSource), [`MemorySource`](source::MemorySource)).
 //! - [`transform`]: Applies streaming row-window and ordering operators.
-//! - [`sink`]: Terminates data streams ([`CollectSink`](sink::CollectSink), [`DiscardSink`](sink::DiscardSink)).
+//! - [`sink`]: Finalizes storage writes and discarded output; client output uses the bounded result pipeline.
 
 /// Aggregate operators that consume their whole input before emitting
 pub mod aggregate;
@@ -16,7 +16,7 @@ pub mod source;
 /// Transform operators that mutate data batches
 pub mod transform;
 
-pub use sink::{CollectSink, DiscardSink};
+pub use sink::DiscardSink;
 pub use source::{MemorySource, ScanSource};
+#[cfg(test)]
 pub use transform::LimitTransform;
-pub use transform::SortTransform;

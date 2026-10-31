@@ -1,11 +1,8 @@
-use super::*;
-use arrow::array::{ArrayRef, Int64Array};
-use common::Result;
+use crate::trace::ExecutionTrace;
 use common::protocol::{
     AggOpCode, AggregatePlan, DataSource, ExpressionProgram, JoinKind, JoinOutput, JoinPlan,
-    LimitSpec, SortKey, SortPlan,
+    LimitSpec, PhysicalPlanNode, PhysicalPlanOperator, SortKey, SortPlan,
 };
-use std::io::Write;
 use std::sync::Arc;
 use types::{VeinDataType, VeinSchema};
 
@@ -24,27 +21,4 @@ fn source() -> Arc<PhysicalPlanNode> {
     })
 }
 
-struct Discard {
-    expected: ArrayRef,
-}
-
-#[async_trait::async_trait]
-impl PipelineNode for Discard {
-    async fn push(&mut self, batch: DataChunkView) -> Result<()> {
-        let (array, _) = batch.resolve(0, 0)?.expect("source row remains present");
-        assert!(
-            Arc::ptr_eq(array, &self.expected),
-            "observer must preserve source arrays"
-        );
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<()> {
-        Ok(())
-    }
-}
-
-
 mod plan;
-mod observation;
-mod cancellation;

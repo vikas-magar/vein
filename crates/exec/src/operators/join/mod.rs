@@ -12,10 +12,10 @@ pub mod hash_table;
 pub mod rows;
 
 pub mod hash_join;
-pub mod spec;
+mod output_column;
 pub mod spill;
 
 pub use hash_table::{HashTable, JoinBloomFilterConfig, JoinBloomFilterFactory, JoinKeys};
-pub use hash_join::{BuildSink, HashJoin, JoinFilterCollector};
+pub use hash_join::BuildSink;
+pub use output_column::OutputColumn;
 pub use rows::{JoinType, OutputRow, output_rows};
-pub use spec::{JoinSpec, OutputColumn};

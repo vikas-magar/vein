@@ -2,30 +2,35 @@ use super::*;
 use arrow::array::Int64Array;
 
 #[test]
-fn native_row_browser_batch_and_custom_consumers_use_the_same_contract() {
-    for client in 0..3 {
-        let mut query = handle(vec![Action::Batch(view(vec![Some(7), None, Some(7)])), Action::Complete(None)]);
-        let mut observed = Vec::new();
-        futures::executor::block_on(async {
-            while let Some(batch) = query.fetch().await.unwrap() {
-                match client {
-                    0 => { // A lending row-cursor pattern suitable for ODBC/JDBC adapters.
-                        for row in 0..batch.view().num_rows() {
-                            let (array, index) = batch.view().resolve(0, row).unwrap().unwrap();
-                            let values = array.as_any().downcast_ref::<Int64Array>().unwrap();
-                            observed.push(arrow::array::Array::is_valid(values, index).then(|| values.value(index)));
-                        }
-                    }
-                    _ => { // Batch/transport adapters borrow the same canonical view.
-                        let array = batch.view().materialize_column(0).unwrap();
-                        observed.extend(array.as_any().downcast_ref::<Int64Array>().unwrap().iter());
-                    }
-                }
-            }
-        });
-        assert_eq!(observed, vec![Some(7), None, Some(7)]);
-        assert_eq!(query.control().status(), QueryStatus::Finished);
+fn native_row_cursor_reads_batches_and_metadata_then_cancels_and_closes() {
+    let mut query = handle(vec![
+        Action::Batch(view(vec![Some(7), None])),
+        Action::Batch(view(vec![Some(9)])),
+        Action::Complete(None),
+    ]);
+    let control = query.control();
+    let column = &query.schema().fields[0];
+    assert_eq!(column.name, "v");
+    assert_eq!(column.data_type, VeinDataType::Int64);
+    assert!(column.nullable);
+
+    let batch = futures::executor::block_on(query.fetch()).unwrap().unwrap();
+    assert_eq!(batch.view().num_rows(), 2);
+    let mut observed = Vec::new();
+    for row in 0..batch.view().num_rows() {
+        let (array, index) = batch.view().resolve(0, row).unwrap().unwrap();
+        let values = array.as_any().downcast_ref::<Int64Array>().unwrap();
+        observed.push(
+            arrow::array::Array::is_valid(values, index).then(|| values.value(index)),
+        );
     }
+    assert_eq!(observed, vec![Some(7), None]);
+    assert_eq!(control.progress().rows_delivered, 2);
+
+    control.cancel();
+    assert!(futures::executor::block_on(query.fetch()).is_err());
+    query.close();
+    assert_eq!(control.status(), QueryStatus::Cancelled);
 }
 
 #[test]

@@ -10,8 +10,6 @@ mod scheduling;
 
 mod object_path;
 #[cfg(any(target_arch = "wasm32", test))]
-mod ipc;
-#[cfg(any(target_arch = "wasm32", test))]
 mod inspection;
 #[cfg(any(target_arch = "wasm32", test))]
 mod file_storage;

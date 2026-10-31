@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::mem::size_of;
+use std::sync::Arc;
 
 use arrow::compute::SortOptions;
 use arrow_cmp::{DynComparator, make_comparator};
@@ -17,17 +18,15 @@ use super::RowRef;
 type ComparatorKey = (usize, usize, usize);
 
 /// A cached Arrow comparator over two source arrays, keyed by sort key and array identity.
-pub(super) struct ViewRowOrder<'a> {
-    plan: &'a SortPlan,
+pub(super) struct ViewRowOrder {
+    keys: Arc<[SortKey]>,
     comparators: HashMap<ComparatorKey, DynComparator>,
     cache_memory: MemoryReservation,
     cache_bytes: usize,
-    comparisons: u64,
-    cache_entries_created: u64,
 }
 
-impl<'a> ViewRowOrder<'a> {
-    pub(super) fn new(plan: &'a SortPlan, tracker: QueryMemoryTracker) -> common::Result<Self> {
+impl ViewRowOrder {
+    pub(super) fn new(plan: &SortPlan, tracker: QueryMemoryTracker) -> common::Result<Self> {
         if plan.keys.is_empty() {
             return Err(VeinError::planning(
                 "ORDER requires at least one sort key",
@@ -35,12 +34,10 @@ impl<'a> ViewRowOrder<'a> {
             ));
         }
         Ok(Self {
-            plan,
+            keys: Arc::from(plan.keys.clone()),
             comparators: HashMap::new(),
             cache_memory: tracker.reserve(0, "sort comparator cache")?,
             cache_bytes: 0,
-            comparisons: 0,
-            cache_entries_created: 0,
         })
     }
 
@@ -69,8 +66,8 @@ impl<'a> ViewRowOrder<'a> {
         right: &DataChunkView,
         right_row: usize,
     ) -> common::Result<Ordering> {
-        self.comparisons = self.comparisons.saturating_add(1);
-        for (key_index, key) in self.plan.keys.iter().enumerate() {
+        let keys = Arc::clone(&self.keys);
+        for (key_index, key) in keys.iter().enumerate() {
             let left_value = left.resolve(key.column as usize, left_row)?;
             let right_value = right.resolve(key.column as usize, right_row)?;
             let ordering = match (left_value, right_value) {
@@ -122,7 +119,6 @@ impl<'a> ViewRowOrder<'a> {
                 })?;
             self.comparators.insert(cache_key, comparator);
             self.cache_bytes = self.cache_bytes.saturating_add(bytes);
-            self.cache_entries_created = self.cache_entries_created.saturating_add(1);
         }
         Ok(self.comparators[&cache_key](left_index, right_index))
     }
@@ -133,13 +129,6 @@ impl<'a> ViewRowOrder<'a> {
         self.cache_bytes = 0;
     }
 
-    pub(super) fn comparisons(&self) -> u64 {
-        self.comparisons
-    }
-
-    pub(super) fn cache_entries_created(&self) -> u64 {
-        self.cache_entries_created
-    }
 }
 
 fn null_order(nulls_first: bool, left_is_null: bool) -> Ordering {

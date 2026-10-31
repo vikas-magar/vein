@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use super::support::{ArrayTypeSink, scan_config, scan_with_config, write_string_parquet};
-use exec::pipeline::Source;
+use super::support::{collect_scan, scan_config, scan_with_config, write_string_parquet};
 use arrow::datatypes::DataType;
 
 #[tokio::test]
@@ -18,16 +17,15 @@ async fn scan_preserves_dictionary_encoding_when_requested() {
         ),
     )]));
     config.column_encoding_hints = vec![common::protocol::ColumnEncodingHint::dictionary(0)];
-    let mut scan = scan_with_config(config);
-    let mut sink = ArrayTypeSink::default();
-
-    scan.execute(&mut sink).await.expect("scan dictionary column");
+    let scan = scan_with_config(config);
+    let batches = collect_scan(&scan).await.expect("scan dictionary column");
+    let data_type = batches[0].materialize_column(0).expect("dictionary output").data_type().clone();
 
     assert_eq!(
-        sink.0,
-        Some(DataType::Dictionary(
+        data_type,
+        DataType::Dictionary(
             Box::new(DataType::Int32),
             Box::new(DataType::Utf8)
-        ))
+        )
     );
 }

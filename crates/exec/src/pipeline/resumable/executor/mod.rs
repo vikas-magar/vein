@@ -7,6 +7,7 @@ mod driver;
 mod state;
 
 use super::executable::PipelineInstance;
+use super::scheduler::PipelineTaskMetrics;
 use super::{ErasedWaitReason, InputEvent};
 use common::{Result, VeinError};
 use state::StageState;
@@ -52,11 +53,19 @@ pub struct PipelineExecutor {
     failed: bool,
     active: usize,
     finished: usize,
+    metrics: Option<Arc<PipelineTaskMetrics>>,
 }
 
 impl PipelineExecutor {
     /// Takes exclusive ownership of a fresh worker; no input payload is cloned.
     pub fn new(instance: PipelineInstance) -> Self {
+        Self::new_with_metrics(instance, None)
+    }
+
+    pub(in crate::pipeline::resumable) fn new_with_metrics(
+        instance: PipelineInstance,
+        metrics: Option<Arc<PipelineTaskMetrics>>,
+    ) -> Self {
         let count = instance.definition().stages().len();
         Self {
             instance,
@@ -68,6 +77,7 @@ impl PipelineExecutor {
             failed: false,
             active: count.saturating_sub(1),
             finished: 0,
+            metrics,
         }
     }
 

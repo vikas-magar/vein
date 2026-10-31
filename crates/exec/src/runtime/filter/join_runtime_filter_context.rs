@@ -1,7 +1,8 @@
 //! Snapshot the available probe cardinality and query feedback at a join checkpoint.
 
-use super::super::{DataSource, ExecutionTrace, QueryMemoryTracker};
+use super::super::{DataSource, QueryMemoryTracker};
 use super::RuntimeFilterDecisionContext;
+use common::statistics::QueryStatisticsContext;
 
 pub(super) struct JoinRuntimeFilterContext {
     pub(super) context: RuntimeFilterDecisionContext,
@@ -21,7 +22,7 @@ impl JoinRuntimeFilterContext {
         build_rows: u64,
         build_keys: usize,
         memory: &QueryMemoryTracker,
-        trace: &ExecutionTrace,
+        statistics: &QueryStatisticsContext,
     ) -> Self {
         let probe_rows_estimate = match source {
             DataSource::File(scan) => scan
@@ -37,7 +38,7 @@ impl JoinRuntimeFilterContext {
                 .map(common::statistics::runtime::table_statistics_key),
             _ => None,
         };
-        let query_statistics = trace.query_statistics_context().snapshot();
+        let query_statistics = statistics.snapshot();
         let source_statistics_count = query_statistics.sources.len();
         let runtime_scan_observation_count =
             query_statistics.scans.values().map(Vec::len).sum::<usize>();

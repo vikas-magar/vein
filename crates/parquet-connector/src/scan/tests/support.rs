@@ -14,8 +14,9 @@ use exec::expression::eval::ExpressionKernelRegistry;
 use exec::operators::source::scan::{
     ScanFile, ScanProviderRegistry, ScanSource, ScanSourceConfig,
 };
-use exec::pipeline::{DataChunkView, PipelineNode};
+use exec::pipeline::DataChunkView;
 use exec::runtime::filter::{RuntimeFilter, RuntimeFilterSet};
+use futures::StreamExt;
 use functions::FunctionRegistry;
 use parquet::arrow::ArrowWriter;
 use storage::{
@@ -82,6 +83,32 @@ pub(super) fn scan_with_config(config: ScanSourceConfig) -> ScanSource {
         .resolve(&DataFileFormatId::new("parquet"))
         .expect("resolve registered Parquet scan provider");
     ScanSource::new(config, provider)
+}
+
+pub(super) async fn collect_scan(scan: &ScanSource) -> Result<Vec<DataChunkView>> {
+    let mut cursor = scan.cursor();
+    let mut batches = Vec::new();
+    while let Some(batch) = cursor.next().await {
+        batches.push(batch?);
+    }
+    Ok(batches)
+}
+
+pub(super) fn int64_values(batches: impl IntoIterator<Item = DataChunkView>) -> Result<Vec<i64>> {
+    let mut output = Vec::new();
+    for batch in batches {
+        let column = batch.materialize_column(0)?;
+        let values = column
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .ok_or_else(|| VeinError::internal("expected Int64 scan output"))?;
+        output.extend(
+            (0..values.len())
+                .filter(|row| values.is_valid(*row))
+                .map(|row| values.value(row)),
+        );
+    }
+    Ok(output)
 }
 
 pub(super) fn scan_config(
@@ -157,44 +184,5 @@ impl RuntimeFilter for KeepIds {
             selection.append_value(keep);
         }
         Ok(selection.finish())
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Int64Collector(pub(super) Vec<i64>);
-
-#[async_trait::async_trait]
-impl PipelineNode for Int64Collector {
-    async fn push(&mut self, chunk: DataChunkView) -> Result<()> {
-        let column = chunk.materialize_column(0)?;
-        let values = column
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .ok_or_else(|| VeinError::internal("expected Int64 scan output"))?;
-        self.0.extend(
-            (0..values.len())
-                .filter(|row| values.is_valid(*row))
-                .map(|row| values.value(row)),
-        );
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<()> {
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-pub(super) struct ArrayTypeSink(pub(super) Option<DataType>);
-
-#[async_trait::async_trait]
-impl PipelineNode for ArrayTypeSink {
-    async fn push(&mut self, batch: DataChunkView) -> Result<()> {
-        self.0 = Some(batch.materialize_column(0)?.data_type().clone());
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<()> {
-        Ok(())
     }
 }

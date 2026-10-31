@@ -4,16 +4,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use arrow::array::Int64Array;
 use arrow::datatypes::{DataType, Field, Schema};
 use catalog::{DataFileFormatId, MetadataStore};
-use common::Result;
 use common::arrow::SelectionVector;
 use common::statistics::RuntimeStatisticsStore;
+use futures::StreamExt;
 
 use crate::operators::source::scan::{
     ScanFile, ScanProvider, ScanProviderRegistry, ScanRequest, ScanSource, ScanSourceConfig,
 };
 use crate::expression::eval::ExpressionKernelRegistry;
 use crate::runtime::filter::RuntimeFilterSet;
-use crate::pipeline::{DataChunkView, PipelineNode, Source};
+use crate::pipeline::{DataChunkView, Source};
 use functions::FunctionRegistry;
 use storage::{ReadStorageFactory, StorageLocation, opendal::OpenDalReadStorageFactory};
 
@@ -72,28 +72,14 @@ async fn scan_source_dispatches_to_registered_provider_and_accepts_view_batches(
         runtime_statistics: RuntimeStatisticsStore::default(),
         statistics_scan: None,
     };
-    let mut source = ScanSource::new(config, provider);
-    let mut sink = CountingSink::default();
-
-    source.execute(&mut sink).await.expect("injected reader should run");
+    let mut cursor = Box::new(ScanSource::new(config, provider))
+        .into_cursor()
+        .expect("scan source cursor");
+    let mut rows = 0;
+    while let Some(view) = cursor.next().await {
+        rows += view.expect("injected reader batch").num_rows();
+    }
 
     assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert_eq!(sink.rows, 2);
-}
-
-#[derive(Default)]
-struct CountingSink {
-    rows: usize,
-}
-
-#[async_trait::async_trait]
-impl PipelineNode for CountingSink {
-    async fn push(&mut self, view: DataChunkView) -> Result<()> {
-        self.rows += view.num_rows();
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<()> {
-        Ok(())
-    }
+    assert_eq!(rows, 2);
 }

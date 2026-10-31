@@ -34,7 +34,7 @@ export function createEngineRuntime({ loadModule, postMessage, now = () => perfo
     let totalBytes = 0;
     try {
       if (typeof candidate.registerFile !== "function" || typeof candidate.takeIoStatistics !== "function"
-        || candidate.resultProtocol?.() !== 1) {
+        || candidate.resultProtocol?.() !== 2) {
         throw new Error("The browser engine package is outdated. Rebuild the WASM package and reload this page.");
       }
       for (let index = 0; index < entries.length; index += 1) {
@@ -68,6 +68,7 @@ export function createEngineRuntime({ loadModule, postMessage, now = () => perfo
 
   async function receive(data) {
     if (delivery.acknowledge(data)) return;
+    if (data.type === "cancel-query") { delivery.cancel(data); return; }
     if (busy) {
       if (data.type === "inspect") { send(data, { type: "inspection", unavailable: true }); return; }
       if (data.type === "query" && activeRequest?.type === "inspect" && !pendingQuery) {
@@ -88,7 +89,9 @@ export function createEngineRuntime({ loadModule, postMessage, now = () => perfo
       }
       else send(data, { type: "error", operation: data.type, message: `Unknown worker action: ${data.type}` });
     } catch (cause) {
-      if (!panicReported) send(data, { type: "error", operation: data.type, message: cause.message ?? String(cause) });
+      const cancelled = data.type === "query" && delivery.takeCancelled(data.requestId);
+      if (cancelled && !panicReported) send(data, { type: "cancelled" });
+      else if (!panicReported) send(data, { type: "error", operation: data.type, message: cause.message ?? String(cause) });
     } finally {
       busy = false;
       activeRequest = undefined;
