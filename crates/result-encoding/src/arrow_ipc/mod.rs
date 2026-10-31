@@ -6,9 +6,9 @@ mod packet;
 mod tests;
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use arrow::datatypes::SchemaRef;
+use common::time::Instant;
 use common::{Result, VeinError};
 use exec::pipeline::{DataChunkView, MaterializationReport};
 
@@ -69,7 +69,9 @@ impl ArrowIpcCursor {
                 VeinError::unsupported("empty result schema exceeds the IPC packet limit", None)
             })?;
             return Ok(Some(ArrowIpcPacket {
-                bytes, rows: 0, encode_ns: elapsed_ns(started),
+                bytes,
+                rows: 0,
+                encode_ns: elapsed_ns(started),
                 materialization: MaterializationReport::default(),
             }));
         }

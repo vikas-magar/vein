@@ -3,8 +3,8 @@
 mod active;
 pub(super) use active::ActiveQuery;
 use std::sync::Arc;
-use std::time::Instant;
 
+use common::time::Instant;
 use common::VeinError;
 use engine::query::{QueryControl, QueryKind};
 use wasm_bindgen::prelude::*;

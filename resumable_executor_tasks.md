@@ -292,10 +292,32 @@ Final regression query: Q12 returned MAIL (9,883 / 14,894) and SHIP (9,953 / 14,
 - [x] Done: one production resumable execution path, no legacy join/sort dispatch, affected join/sort modules within 200 lines, and workspace Test/Check plus incremental build validation passed.
 
 ### T27 — Final correctness, performance and release validation
-- [ ] Run incremental build_project plus existing workspace Test, Check and Build; validate WASM and browser packaging after T25/T26 are green.
-- [ ] Validation snapshot on 2026-10-31 after T25: incremental `build_project(rebuild: false)` succeeded with no problems; workspace Check and Test exited 0. The named Build configuration previously failed to start. WASM/browser packaging and Q1–Q22 comparisons remain pending T26 completion.
-- Run Q1–Q22 one by one against DuckDB with complete value/type/order semantics, documented numeric tolerances and identical inputs.
-- Compare preparation, first-batch latency, execution, drain time, peak memory and bytes copied under stated cache/thread/build settings.
+- [x] Incremental `build_project(rebuild: false)`, workspace Check and workspace Test completed successfully on 2026-10-31. The workspace Test run exited 0.
+- [ ] The named Build run configuration failed to start on three attempts (`Execution failed: The process has failed to start.`). `build_project` and Check succeeded, but this does not count as a successful Build run configuration.
+- [x] Website validation: TypeScript check, 79 Worker tests, and production Next.js build passed. This includes the generated Q1–Q22 website query package.
+- [x] Browser-served WASM validation executed Q1–Q22 sequentially against the matching ANSI DuckDB queries using the same generated TPC-H SF=.001 Parquet files. Full output values, row multiplicity, output columns and logical types matched; ordered output matched by order keys while allowing arbitrary order among tied keys. Float64 Arrow normalization and Vein Int128 extension metadata are covered by comparator tests. Comparator tests: 6 passed.
+- [x] Q10 completed in the WASM validation. Earlier full-data CLI validation also completed Q10 without hanging.
+- [x] Full-data Q1–Q22 comparison completed through the Query run configuration against DuckDB over the same configured TPC-H Parquet data: all 22 queries matched every output column name/order, logical type, row count, duplicate-preserving row multiset and value (103,875 rows total). Decimal values matched exactly; floating values used a relative tolerance of 1e-9. This pass compared result multisets; full-data ORDER BY sequencing is not claimed here.
+- [ ] Per-query prepare, first-batch, execution and drain timings, peak memory, and copied-byte counts have not been captured together under controlled cache/thread/build settings. Do not claim performance parity from the timing snapshot below.
+- [ ] Playwright browser UI tests were not run in this validation pass; the Node Worker tests and static website build passed.
+
+Earlier full-data CLI timing snapshot (Vein ms / DuckDB ms; one run, end-to-end, uncontrolled cache/thread settings):
+
+| Query | Vein | DuckDB | Query | Vein | DuckDB |
+|---|---:|---:|---|---:|---:|
+| Q1 | 1309 | 173 | Q12 | 926 | 47 |
+| Q2 | 299 | 41 | Q13 | 6288 | 93 |
+| Q3 | 1470 | 86 | Q14 | 820 | 55 |
+| Q4 | 1141 | 76 | Q15 | 477 | 56 |
+| Q5 | 1922 | 71 | Q16 | 1654 | 39 |
+| Q6 | 265 | 37 | Q17 | 1238 | 63 |
+| Q7 | 1055 | 70 | Q18 | 1651 | 93 |
+| Q8 | 1726 | 117 | Q19 | 1675 | 73 |
+| Q9 | 4928 | 160 | Q20 | 819 | 51 |
+| Q10 | 1766 | 164 | Q21 | 2588 | 164 |
+| Q11 | 174 | 14 | Q22 | 413 | 20 |
+
+- Done only after the Build run configuration succeeds, full-data value/type/order comparison is complete, and controlled phase/resource measurements are recorded. Current validation proves the SF=.001 correctness pass, not full-data performance or parity.
 - Done when regressions are resolved, Q10 no longer hangs and measured results are recorded without claiming unproven DuckDB parity.
 
 ## Dependencies and completion policy

@@ -2,11 +2,11 @@ use super::super::executable::ExecutablePipeline;
 use super::super::executor::{PipelineExecutor, ResumeToken};
 use super::{PipelineTaskMetrics, SchedulerStep};
 use crate::pipeline::resumable::WaitCategory;
+use common::time::Instant;
 use common::{Result, VeinError};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::Waker;
-use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TaskState { Dependencies, Ready, Running, Registering, Parked, Finished }

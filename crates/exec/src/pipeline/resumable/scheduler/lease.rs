@@ -1,12 +1,12 @@
 use super::super::executable::ExecutablePipeline;
 use super::super::executor::{PipelineExecutor, ResumeToken};
-use super::core::{Core, TaskState, Terminal};
 use super::PipelineTaskMetrics;
+use super::core::{Core, TaskState, Terminal};
 use crate::pipeline::resumable::WaitCategory;
+use common::time::Instant;
 use common::{Result, VeinError};
 use std::sync::Arc;
 use std::task::Waker;
-use std::time::Instant;
 
 /// Removing local state from its slot is the exclusive execution lease.
 /// Unwinding a worker turn terminates the scheduler rather than orphaning a task.
@@ -60,7 +60,9 @@ impl<G: Send + 'static> Lease<G> {
         task.wait_stage = stage;
         task.wait_category = category;
         Ok(Some(Waker::from(Arc::new(super::wait::TaskWake {
-            core: Arc::downgrade(&self.core), id: self.id, generation: task.generation,
+            core: Arc::downgrade(&self.core),
+            id: self.id,
+            generation: task.generation,
         }))))
     }
 

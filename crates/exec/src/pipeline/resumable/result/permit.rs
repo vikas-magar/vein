@@ -21,13 +21,24 @@ pub struct ResultPermit {
 impl ResultPermit {
     /// Accounts a completed view without publishing it or gathering column data.
     /// Oversized retained arrays and exhausted query budgets return errors, never
-    /// an indefinite capacity wait. Decoder allocations preceding this call are
-    /// outside this buffer's memory leases, as with existing operator accounting.
+    /// an indefinite capacity wait. Oversized backing views are compacted to their
+    /// active rows before admission; ordinary views stay zero-copy.
     pub fn prepare(mut self, view: DataChunkView) -> Result<PendingResult> {
-        let footprint = Footprint::measure(&view)?;
+        let mut view = view;
+        let mut footprint = Footprint::measure(&view)?;
         if footprint.total > self.core.config.max_batch_bytes.get() {
-            return Err(VeinError::resource_exhausted("result batch retained footprint",
-                                                     footprint.total as u128, self.core.config.max_batch_bytes.get() as u128));
+            let original_bytes = footprint.total;
+            let (compact, report) = super::compaction::compact(&view)?;
+            view = compact;
+            footprint = Footprint::measure(&view)?;
+            tracing::debug!(target: "vein.audit", event = "result_view_compacted",
+                rows = view.num_rows(), columns = view.num_columns(), original_retained_bytes = original_bytes,
+                compact_retained_bytes = footprint.total, shared_columns = report.shared_columns,
+                gathered_columns = report.gathered_columns, "compacted oversized retained source view");
+            if footprint.total > self.core.config.max_batch_bytes.get() {
+                return Err(VeinError::resource_exhausted("result batch retained footprint after compaction",
+                                                         footprint.total as u128, self.core.config.max_batch_bytes.get() as u128));
+            }
         }
         let batch = footprint.acquire(view, &self.core.tracker)?;
         {

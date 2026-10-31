@@ -1,9 +1,9 @@
 use super::super::executor::{PipelineExecutor, PipelineStep};
-use super::{PipelineScheduler, SchedulerStep, WaitRegistrar};
 use super::lease::Lease;
+use super::{PipelineScheduler, SchedulerStep, WaitRegistrar};
 use common::Result;
+use common::time::Instant;
 use std::num::NonZeroUsize;
-use std::time::Instant;
 
 impl<R: WaitRegistrar> PipelineScheduler<R> {
     pub(super) fn run(&self, budget: NonZeroUsize) -> Result<SchedulerStep> {

@@ -1,8 +1,8 @@
 use super::{PipelineExecutor, PipelineStep, ResumeToken, StageState};
 use crate::pipeline::resumable::{Handoff, InputEvent, OperatorStep};
+use common::time::Instant;
 use common::{Result, VeinError};
 use std::sync::Arc;
-use std::time::Instant;
 
 impl PipelineExecutor {
     pub(super) fn run(&mut self, budget: usize) -> Result<PipelineStep> {
@@ -32,7 +32,10 @@ impl PipelineExecutor {
     fn offer(&mut self, index: usize) -> Result<()> {
         let input = self.pending[index].take()
             .ok_or_else(|| VeinError::internal("pipeline input disappeared before delivery"))?;
-        let rows = match &input { InputEvent::Batch(view) => Some(view.num_rows()), InputEvent::EndOfInput => None };
+        let rows = match &input {
+            InputEvent::Batch(view) => Some(view.num_rows()),
+            InputEvent::EndOfInput => None
+        };
         let batch = rows.is_some();
         let port = self.instance.definition().stages()[index].definition().phase().input_port()
             .ok_or_else(|| VeinError::internal("pipeline source cannot receive an input event"))?;

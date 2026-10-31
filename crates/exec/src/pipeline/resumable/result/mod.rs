@@ -18,6 +18,7 @@ mod terminal;
 mod metrics;
 mod sink;
 mod query;
+mod compaction;
 
 use crate::memory::{MemoryReservation, QueryMemoryTracker};
 use crate::pipeline::DataChunkView;

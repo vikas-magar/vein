@@ -7,11 +7,15 @@ use common::protocol::BinaryExprOp;
 use error::{Result, VeinError};
 use std::cmp::Ordering;
 use std::sync::Arc;
+mod coercion;
 mod ordered;
 
 pub(crate) fn evaluate(
     op: BinaryExprOp, left: &ExpressionValue, right: &ExpressionValue, rows: usize,
 ) -> Result<ExpressionValue> {
+    let (coerced_left, coerced_right) = coercion::align(left, right, rows)?;
+    let left = coerced_left.as_ref().unwrap_or(left);
+    let right = coerced_right.as_ref().unwrap_or(right);
     let kernel = match op {
         BinaryExprOp::Equal => super::eval_cmp_eq,
         BinaryExprOp::NotEqual => super::eval_cmp_neq,

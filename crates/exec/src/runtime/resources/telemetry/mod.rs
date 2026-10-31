@@ -4,9 +4,9 @@ pub use snapshot::QueryTelemetrySnapshot;
 use crate::pipeline::resumable::{WaitCategory, result::ResultBufferMetrics};
 use common::identifiers::QueryId;
 use common::statistics::{OperatorCounter, OperatorStatisticsIdentity, QueryStatisticsContext};
+use common::time::Instant;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
 
 /// Query-scoped telemetry backed by the existing operator statistics registry.
 pub struct QueryExecutionTelemetry {
