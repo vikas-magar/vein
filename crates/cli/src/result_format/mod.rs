@@ -8,6 +8,7 @@ use common::{Result, VeinError};
 pub(super) enum OutputFormat {
     Pretty,
     JsonLines,
+    Timing,
 }
 
 impl OutputFormat {
@@ -15,8 +16,9 @@ impl OutputFormat {
         match std::env::var("VEIN_OUTPUT_FORMAT").as_deref() {
             Ok("pretty") | Err(std::env::VarError::NotPresent) => Ok(Self::Pretty),
             Ok("jsonl") => Ok(Self::JsonLines),
+            Ok("timing") => Ok(Self::Timing),
             Ok(value) => Err(VeinError::invalid_input(format!(
-                "unsupported VEIN_OUTPUT_FORMAT '{value}'; expected 'pretty' or 'jsonl'"
+                "unsupported VEIN_OUTPUT_FORMAT '{value}'; expected 'pretty', 'jsonl' or 'timing'"
             ))),
             Err(std::env::VarError::NotUnicode(_)) => Err(VeinError::invalid_input(
                 "VEIN_OUTPUT_FORMAT must be valid UTF-8",
@@ -27,4 +29,15 @@ impl OutputFormat {
     pub(super) fn is_json_lines(self) -> bool {
         matches!(self, Self::JsonLines)
     }
+
+    pub(super) fn is_timing_only(self) -> bool {
+        matches!(self, Self::Timing)
+    }
+
+    pub(super) fn emits_timing(self) -> bool {
+        matches!(self, Self::JsonLines | Self::Timing)
+    }
 }
+
+#[cfg(test)]
+mod tests;

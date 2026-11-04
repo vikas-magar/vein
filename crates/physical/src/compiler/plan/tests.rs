@@ -334,6 +334,7 @@ fn compiles_sort_columns_from_the_output_schema() {
                 ascending: false,
                 nulls_first: true,
             }],
+            limit: None,
         })
     );
 }

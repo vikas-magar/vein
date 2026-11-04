@@ -32,6 +32,7 @@ fn rejects_aggregate_group_and_sort_key_positions_outside_schema() {
                     ascending: true,
                     nulls_first: false,
                 }],
+                limit: None,
             },
             key_program: None,
             output_columns: 1,
@@ -52,7 +53,7 @@ fn rejects_non_sink_root_and_malformed_aggregate_widths() {
             Arc::clone(&schema),
             PhysicalPlanOperator::Sort {
                 input: source,
-                plan: SortPlan { keys: Vec::new() },
+                plan: SortPlan { keys: Vec::new(), limit: None },
                 key_program: None,
                 output_columns: 1,
             },

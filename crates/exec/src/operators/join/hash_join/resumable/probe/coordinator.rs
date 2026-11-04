@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use crate::memory::QueryMemoryTracker;
 use crate::operators::join::OutputColumn;
 use crate::operators::join::hash_join::BuildResult;
-use crate::operators::join::hash_table::JoinKeys;
+use crate::operators::join::hash_table::{HashTable, JoinKeys};
 use crate::pipeline::resumable::{Handoff, InputEvent, LocalStateOperator, OperatorInputPort, OperatorStep, ResumableOperator};
 use crate::runtime::join_utils::join_types;
 use common::protocol::JoinPlan;
@@ -21,6 +21,7 @@ enum ProbeMode {
 
 pub(crate) struct JoinProbeCoordinator {
     build_result: Arc<Mutex<Option<BuildResult>>>,
+    in_memory_table: Arc<Mutex<Option<Arc<HashTable>>>>,
     plan: JoinPlan,
     tracker: QueryMemoryTracker,
     build_keys: JoinKeys,
@@ -35,11 +36,13 @@ impl JoinProbeCoordinator {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         build_result: Arc<Mutex<Option<BuildResult>>>, plan: JoinPlan,
+        in_memory_table: Arc<Mutex<Option<Arc<HashTable>>>>,
         tracker: QueryMemoryTracker, build_keys: JoinKeys, probe_keys: JoinKeys,
         residual_columns: Option<Vec<OutputColumn>>, residual: Option<Arc<dyn BatchProcessor>>,
     ) -> Result<Self> {
         Ok(Self {
             build_result,
+            in_memory_table,
             plan,
             tracker,
             build_keys,
@@ -53,9 +56,15 @@ impl JoinProbeCoordinator {
 
     fn initialize(&mut self) -> Result<()> {
         if !matches!(self.mode, ProbeMode::Waiting) { return Ok(()); }
-        let result = self.build_result.lock()
-            .map_err(|_| VeinError::internal("join build publication lock poisoned"))?
-            .take().ok_or_else(|| VeinError::internal("join probe started before build publication"))?;
+        let table = self.in_memory_table.lock()
+            .map_err(|_| VeinError::internal("join table publication lock poisoned"))?
+            .as_ref().cloned();
+        let result = match table {
+            Some(table) => BuildResult::InMemory(table),
+            None => self.build_result.lock()
+                .map_err(|_| VeinError::internal("join build publication lock poisoned"))?
+                .take().ok_or_else(|| VeinError::internal("join probe started before build publication"))?,
+        };
         self.mode = match result {
             BuildResult::InMemory(table) => {
                 let slot = Arc::new(Mutex::new(Some(table)));
@@ -78,6 +87,18 @@ impl JoinProbeCoordinator {
     fn fallback_to_spill(&mut self, error: VeinError) -> Result<OperatorStep<Infallible>> {
         let ProbeMode::Memory(stage) = &mut self.mode else { return Err(error); };
         let Some((table, input)) = stage.take_unstarted_probe()? else { return Err(error); };
+        if !self.tracker.is_unlimited() {
+            let released = {
+                let mut published = self.in_memory_table.lock()
+                    .map_err(|_| VeinError::internal("join table publication lock poisoned"))?;
+                if published.as_ref().is_some_and(|shared| Arc::ptr_eq(shared, &table)) {
+                    published.take()
+                } else {
+                    None
+                }
+            };
+            drop(released);
+        }
         let build_types = join_types(&self.plan.build_types);
         let spilled = SpilledJoinProbeStage::from_table(
             table, &build_types, self.plan.clone(), self.tracker.clone(),

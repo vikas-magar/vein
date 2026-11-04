@@ -39,6 +39,8 @@ pub struct QueryTelemetrySnapshot {
     pub encoding_ns: u64,
     /// Time spent transferring encoded packets to a client.
     pub transport_ns: u64,
+    /// Arrow buffer footprint gathered while compacting or encoding client results.
+    pub output_materialized_buffer_bytes: u64,
     /// Producer capacity currently reserved but not yet prepared.
     pub result_buffer_reserved_bytes: usize,
     /// Unique Arrow array and view metadata footprint owned by the buffer.
@@ -78,6 +80,7 @@ impl QueryExecutionTelemetry {
             other_wait_ns: self.other_wait_ns.value(),
             encoding_ns: self.encoding_ns.value(),
             transport_ns: self.transport_ns.value(),
+            output_materialized_buffer_bytes: self.output_materialized_buffer_bytes.value(),
             result_buffer_reserved_bytes: self.result_reserved_bytes.load(Ordering::Relaxed),
             result_buffer_retained_bytes: self.result_retained_bytes.load(Ordering::Relaxed),
             result_buffer_pending_batches: self.result_pending_batches.load(Ordering::Relaxed),
@@ -110,7 +113,9 @@ impl QueryExecutionTelemetry {
             io_wait_ns = metrics.io_wait_ns, result_capacity_wait_ns = metrics.result_capacity_wait_ns,
             consumer_wait_ns = metrics.consumer_wait_ns, external_wait_ns = metrics.external_wait_ns,
             other_wait_ns = metrics.other_wait_ns, encoding_ns = metrics.encoding_ns,
-            transport_ns = metrics.transport_ns, memory_peak_bytes = memory_peak, spill_bytes,
+            transport_ns = metrics.transport_ns,
+            output_materialized_buffer_bytes = metrics.output_materialized_buffer_bytes,
+            memory_peak_bytes = memory_peak, spill_bytes,
             result_buffer_reserved_bytes = metrics.result_buffer_reserved_bytes,
             result_buffer_retained_bytes = metrics.result_buffer_retained_bytes,
             result_buffer_pending_batches = metrics.result_buffer_pending_batches,

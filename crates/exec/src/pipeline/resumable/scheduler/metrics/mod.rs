@@ -120,6 +120,12 @@ impl PipelineTaskMetrics {
         }
     }
 
+    pub(in crate::pipeline::resumable) fn input_elapsed(&self, stage: usize, elapsed_ns: u64) {
+        if let Some(metrics) = self.stages.get(stage) {
+            metrics.handle.record_elapsed_ns(elapsed_ns);
+        }
+    }
+
     pub(in crate::pipeline::resumable) fn input(&self, stage: usize, rows: usize) {
         if let Some(metrics) = self.stages.get(stage) {
             metrics.inputs.add(1);

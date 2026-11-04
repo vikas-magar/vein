@@ -1,5 +1,7 @@
 //! Null-aware equality and borrowed key-value access.
 
+use arrow::array::Array;
+
 use super::*;
 
 impl GroupKeyColumn {
@@ -42,11 +44,26 @@ impl GroupKeyColumn {
                     KeyValueRef::Utf8(values.value(value))
                 }
             }
-            Self::View(view) => super::view::value(view, row),
+            Self::View(view) => view.value(row),
         }
     }
 
     pub(in crate::operators::aggregate) fn rows_equal(&self, left: usize, other: &Self, right: usize) -> bool {
+        if let (Some(left), Some(right)) = (self.int64_value(left), other.int64_value(right)) {
+            return left == right;
+        }
         self.value(left) == other.value(right)
+    }
+
+    fn int64_value(&self, row: usize) -> Option<Option<i64>> {
+        match self {
+            Self::Int64(values) => Some((!values.is_null(row)).then(|| values.value(row))),
+            Self::View(view) => match view.value(row) {
+                KeyValueRef::Int64(value) => Some(Some(value)),
+                KeyValueRef::Null => Some(None),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 }

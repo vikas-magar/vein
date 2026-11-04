@@ -43,6 +43,10 @@ impl LocalEngineBuilder {
             planner,
             adaptive_policy,
         } = components;
+        let optimizer = Arc::new(
+            optimizer.as_ref().clone()
+                .with_aggregate_decomposition_provider(functions.clone()),
+        );
         let metadata_store = catalog.metadata_store();
         let function_catalog: Arc<dyn FunctionCatalog> = functions.clone();
         let mut task_executor = TaskExecutorBuilder::new()

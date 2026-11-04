@@ -56,6 +56,7 @@ async fn client_result_stays_reference_backed_through_join_sort_limit() {
                     ascending: true,
                     nulls_first: false,
                 }],
+                limit: None,
             },
             key_program: None,
             output_columns: 1,

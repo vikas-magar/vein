@@ -4,4 +4,5 @@ mod join_layout;
 mod join_pruning_order;
 mod recursive_lowering;
 mod stage_graph;
+mod top_n;
 mod support;

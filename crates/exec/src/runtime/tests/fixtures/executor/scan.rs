@@ -9,6 +9,8 @@ pub(in crate::runtime::tests) struct MultiFileFeedBuilder {
     pub(in crate::runtime::tests) source_arrays: Arc<Mutex<Vec<Arc<arrow::array::Int64Array>>>>,
     pub(in crate::runtime::tests) active_sources: Arc<std::sync::atomic::AtomicUsize>,
     pub(in crate::runtime::tests) peak_sources: Arc<std::sync::atomic::AtomicUsize>,
+    started_sources: Arc<std::sync::atomic::AtomicUsize>,
+    start_barrier: Arc<tokio::sync::Barrier>,
 }
 
 impl MultiFileFeedBuilder {
@@ -20,6 +22,8 @@ impl MultiFileFeedBuilder {
             source_arrays: Arc::new(Mutex::new(Vec::new())),
             active_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             peak_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            started_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            start_barrier: Arc::new(tokio::sync::Barrier::new(2)),
         }
     }
 }
@@ -36,6 +40,8 @@ pub(in crate::runtime::tests) struct TrackedFileSource {
     view: Option<DataChunkView>,
     active_sources: Arc<std::sync::atomic::AtomicUsize>,
     peak_sources: Arc<std::sync::atomic::AtomicUsize>,
+    started_sources: Arc<std::sync::atomic::AtomicUsize>,
+    start_barrier: Arc<tokio::sync::Barrier>,
 }
 
 impl Source for TrackedFileSource {
@@ -46,16 +52,21 @@ impl Source for TrackedFileSource {
             .ok_or_else(|| VeinError::internal("synthetic source view already consumed"))?;
         let active_sources = Arc::clone(&self.active_sources);
         let peak_sources = Arc::clone(&self.peak_sources);
+        let started_sources = Arc::clone(&self.started_sources);
+        let start_barrier = Arc::clone(&self.start_barrier);
         Ok(futures::stream::once(async move {
             let active = active_sources.fetch_add(1, Ordering::Relaxed) + 1;
             peak_sources.fetch_max(active, Ordering::Relaxed);
             let _active = ActiveSourceGuard(active_sources);
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            if started_sources.fetch_add(1, Ordering::Relaxed) < 2 {
+                tokio::time::timeout(std::time::Duration::from_secs(1), start_barrier.wait())
+                    .await
+                    .map_err(|_| VeinError::internal("scan did not start two readers concurrently"))?;
+            }
             Ok(view)
         })
-        .boxed())
+            .boxed())
     }
-
 }
 
 impl ExecutorBuilder for MultiFileFeedBuilder {
@@ -91,6 +102,8 @@ impl ExecutorBuilder for MultiFileFeedBuilder {
             view: Some(view),
             active_sources: Arc::clone(&self.active_sources),
             peak_sources: Arc::clone(&self.peak_sources),
+            started_sources: Arc::clone(&self.started_sources),
+            start_barrier: Arc::clone(&self.start_barrier),
         }))
     }
 

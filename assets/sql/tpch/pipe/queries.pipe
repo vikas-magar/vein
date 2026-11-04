@@ -123,6 +123,7 @@ FROM customer
 |> AGGREGATE sum(l_extendedprice * (1 - l_discount)) AS revenue
    GROUP BY c_custkey, c_name, c_acctbal, c_phone, n_name, c_address, c_comment
 |> ORDER revenue DESC
+|> LIMIT 20
 
 -- name: q11-important-stock-identification
 -- columns: ps_partkey, total_value

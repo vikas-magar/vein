@@ -1,4 +1,5 @@
 //! Canonical join state shared by the bounded build and probe pipeline phases.
+mod build_state;
 mod build;
 mod probe;
 mod runtime_filters;
@@ -6,11 +7,12 @@ mod runtime_filters;
 use crate::memory::QueryMemoryTracker;
 use crate::operators::join::hash_join::BuildResult;
 use crate::operators::join::hash_join::BuildSink;
+use crate::operators::join::hash_table::HashTable;
 use crate::pipeline::resumable::executable::PipelineOperatorState;
 use crate::pipeline::resumable::{self, BatchProcessor};
 use crate::pipeline::resumable::{ErasedResumableOperator, InputProperties, OperatorCapabilities,
                                  OperatorMetadata, OperatorRole, OrderingGuarantee, ParallelismCapability, PartitioningGuarantee};
-use crate::runtime::join_utils::{join_keys, join_outputs, join_types};
+use crate::runtime::join_utils::{join_keys, join_outputs, join_type, join_types};
 use common::protocol::{JoinPlan, pipeline_graph::PipelinePhase};
 use common::{Result, VeinError};
 pub(crate) use runtime_filters::JoinRuntimeFilterPublication;
@@ -26,6 +28,8 @@ pub(crate) struct JoinPipelineState {
     metadata: Arc<OperatorMetadata>,
     tracker: QueryMemoryTracker,
     build_result: Arc<Mutex<Option<BuildResult>>>,
+    parallel_build: Mutex<Option<HashTable>>,
+    in_memory_table: Arc<Mutex<Option<Arc<HashTable>>>>,
     residual: Option<Arc<dyn BatchProcessor>>,
     runtime_filters: Option<Arc<JoinRuntimeFilterPublication>>,
 }
@@ -63,6 +67,8 @@ impl JoinPipelineState {
             metadata,
             tracker,
             build_result: Arc::new(Mutex::new(None)),
+            parallel_build: Mutex::new(None),
+            in_memory_table: Arc::new(Mutex::new(None)),
             residual,
             runtime_filters,
         })
@@ -81,7 +87,13 @@ impl PipelineOperatorState for JoinPipelineState {
     fn capabilities(&self, phase: PipelinePhase) -> Result<OperatorCapabilities> {
         Self::validate_phase(phase)?;
         let parallelism = match phase {
+            PipelinePhase::Sink(_) if self.can_parallelize_in_memory_join()? => {
+                ParallelismCapability::CombineLocalState
+            }
             PipelinePhase::Sink(_) => ParallelismCapability::SerialWithCombine,
+            PipelinePhase::Transform(_) if self.can_parallelize_in_memory_join()? => {
+                ParallelismCapability::CombineLocalState
+            }
             PipelinePhase::Transform(_) => ParallelismCapability::Serial,
             _ => unreachable!("join phase validated above"),
         };
@@ -106,9 +118,13 @@ impl PipelineOperatorState for JoinPipelineState {
                 resumable::erase_operator(build::JoinBuildStage::new(sink), &self.metadata, phase)?
             }
             PipelinePhase::Transform(_) => {
+                if self.can_parallelize_in_memory_join()? {
+                    self.publish_parallel_build()?;
+                }
                 let columns = self.plan.residual.as_ref().map(|r| join_outputs(&r.input_columns));
                 let operator = probe::JoinProbeCoordinator::new(
                     Arc::clone(&self.build_result), self.plan.as_ref().clone(),
+                    Arc::clone(&self.in_memory_table),
                     self.tracker.clone(), join_keys(&self.plan.build_keys),
                     join_keys(&self.plan.probe_keys), columns, self.residual.clone(),
                 )?;
@@ -125,18 +141,22 @@ impl PipelineOperatorState for JoinPipelineState {
             PipelinePhase::Sink(_) => {
                 let result = local.downcast::<BuildResult>()
                     .map_err(|_| VeinError::invalid_input("join build stage returned invalid local state"))?;
-                let mut published = self.build_result.lock().map_err(|_| VeinError::internal("join build publication lock poisoned"))?;
-                if published.is_some() { return Err(VeinError::internal("join build table was published more than once")); }
-                let result = *result;
-                if let (Some(filters), BuildResult::InMemory(table)) = (&self.runtime_filters, &result) {
-                    filters.publish(table, &self.tracker)?;
+                if self.can_parallelize_in_memory_join()? {
+                    self.combine_parallel_build(*result)
+                } else {
+                    self.publish_build_result(*result)
                 }
-                *published = Some(result);
-                Ok(())
             }
             PipelinePhase::Transform(_) => local.downcast::<()>().map(|_| ())
                 .map_err(|_| VeinError::invalid_input("join probe stage returned invalid local state")),
             _ => unreachable!("join phase validated above"),
         }
+    }
+}
+
+impl JoinPipelineState {
+    fn can_parallelize_in_memory_join(&self) -> Result<bool> {
+        Ok(self.tracker.is_unlimited()
+            && matches!(join_type(self.plan.join_type)?, crate::operators::join::rows::JoinType::Inner | crate::operators::join::rows::JoinType::Left))
     }
 }

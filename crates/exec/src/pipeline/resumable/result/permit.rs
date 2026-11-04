@@ -29,6 +29,11 @@ impl ResultPermit {
         if footprint.total > self.core.config.max_batch_bytes.get() {
             let original_bytes = footprint.total;
             let (compact, report) = super::compaction::compact(&view)?;
+            if let Some(scope) = self.core.query.get() {
+                scope.telemetry().record_output_materialized_buffer_bytes(
+                    report.gathered_output_buffer_bytes,
+                );
+            }
             view = compact;
             footprint = Footprint::measure(&view)?;
             tracing::debug!(target: "vein.audit", event = "result_view_compacted",

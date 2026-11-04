@@ -78,6 +78,21 @@ fn one_active_contiguous_row_is_detached_from_its_large_source_array() {
 }
 
 #[test]
+fn result_compaction_reports_detached_arrow_buffer_footprint() {
+    let source_array: ArrayRef = Arc::new(Int64Array::from_iter_values(0..10_000));
+    let source = dense_view(vec![Arc::clone(&source_array)]);
+    let selected = source.slice_rows(4, 1).unwrap();
+    let (detached, report) = super::super::compaction::compact(&selected).unwrap();
+    let output = detached.source_arrays_for_column(0).unwrap()[0].clone();
+
+    assert_eq!(detached.num_rows(), 1);
+    assert!(!Arc::ptr_eq(&output, &source_array));
+    assert_eq!(report.shared_columns, 0);
+    assert_eq!(report.gathered_columns, 1);
+    assert_eq!(report.gathered_output_buffer_bytes, output.get_buffer_memory_size());
+}
+
+#[test]
 fn a_logically_oversized_row_still_fails_after_compaction() {
     use arrow::array::StringArray;
     let (_consumer, mut producers, tracker, _) = setup(OutputOrder::Unordered, 1, 1);

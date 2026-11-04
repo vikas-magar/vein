@@ -45,6 +45,7 @@ async fn runs_a_join_task() {
                     ascending: false,
                     nulls_first: false,
                 }],
+                limit: None,
             },
             key_program: None,
             output_columns: 1,

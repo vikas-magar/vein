@@ -293,12 +293,44 @@ Final regression query: Q12 returned MAIL (9,883 / 14,894) and SHIP (9,953 / 14,
 
 ### T27 — Final correctness, performance and release validation
 - [x] Incremental `build_project(rebuild: false)`, workspace Check and workspace Test completed successfully on 2026-10-31. The workspace Test run exited 0.
-- [ ] The named Build run configuration failed to start on three attempts (`Execution failed: The process has failed to start.`). `build_project` and Check succeeded, but this does not count as a successful Build run configuration.
+- [ ] The named Build run configuration failed to start on five attempts (`Execution failed: The process has failed to start.`). `build_project` and Check succeeded, but this does not count as a successful Build run configuration.
 - [x] Website validation: TypeScript check, 79 Worker tests, and production Next.js build passed. This includes the generated Q1–Q22 website query package.
 - [x] Browser-served WASM validation executed Q1–Q22 sequentially against the matching ANSI DuckDB queries using the same generated TPC-H SF=.001 Parquet files. Full output values, row multiplicity, output columns and logical types matched; ordered output matched by order keys while allowing arbitrary order among tied keys. Float64 Arrow normalization and Vein Int128 extension metadata are covered by comparator tests. Comparator tests: 6 passed.
 - [x] Q10 completed in the WASM validation. Earlier full-data CLI validation also completed Q10 without hanging.
 - [x] Full-data Q1–Q22 comparison completed through the Query run configuration against DuckDB over the same configured TPC-H Parquet data: all 22 queries matched every output column name/order, logical type, row count, duplicate-preserving row multiset and value (103,875 rows total). Decimal values matched exactly; floating values used a relative tolerance of 1e-9. This pass compared result multisets; full-data ORDER BY sequencing is not claimed here.
-- [ ] Per-query prepare, first-batch, execution and drain timings, peak memory, and copied-byte counts have not been captured together under controlled cache/thread/build settings. Do not claim performance parity from the timing snapshot below.
+- [x] Added `VEIN_OUTPUT_FORMAT=timing`: the CLI drains the query stream and reports timing and tracked memory without retaining, formatting, or printing result rows. This avoids letting large JSONL output dominate high-row-count query measurements.
+- [x] Recorded controlled full-data release measurements for Q1–Q22. Each Vein query used one warm-up then three serial measured runs with `RUST_LOG=error` and timing-only output. DuckDB v1.5.6 used three serial `EXPLAIN ANALYZE` runs over the same Parquet files with 8 threads. The machine reported 8 logical CPUs; Vein's default maximum parallelism follows `available_parallelism()`.
+
+  Median milliseconds; Vein's first-batch/drain/execution are separate phases. Tracked memory is the engine's query reservation peak, not process RSS. Ratios compare Vein engine execution with DuckDB's total profile time.
+
+  | Query | Vein prepare | First batch | Drain | Vein execution | Tracked peak | DuckDB | Duck read | Ratio |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Q1 | 18.9 | 640.7 | 0.14 | 640.9 | 952.5 MB | 73.4 ms | 102.5 MB | 8.7x |
+  | Q2 | 68.9 | 81.1 | 0.53 | 81.6 | 39.2 MB | 18.1 ms | 28.6 MB | 4.5x |
+  | Q3 | 45.0 | 316.8 | 4.78 | 323.9 | 96.5 MB | 76.9 ms | 148.3 MB | 4.2x |
+  | Q4 | 35.4 | 409.3 | 0.19 | 409.6 | 41.1 MB | 34.7 ms | 84.9 MB | 11.8x |
+  | Q5 | 115.0 | 236.9 | 0.48 | 237.5 | 47.6 MB | 55.3 ms | 154.5 MB | 4.3x |
+  | Q6 | 16.8 | 47.1 | 0.13 | 47.2 | 0.7 MB | 30.1 ms | 96.2 MB | 1.6x |
+  | Q7 | 109.6 | 190.2 | 1.13 | 191.3 | 32.7 MB | 56.1 ms | 171.2 MB | 3.4x |
+  | Q8 | 167.4 | 266.3 | 12.55 | 278.9 | 450.0 MB | 66.2 ms | 217.0 MB | 4.2x |
+  | Q9 | 119.9 | 969.1 | 21.27 | 989.5 | 755.2 MB | 155.0 ms | 224.9 MB | 6.4x |
+  | Q10 | 70.2 | 585.3 | 10.75 | 595.9 | 118.7 MB | 83.1 ms | 153.8 MB | 7.2x |
+  | Q11 | 42.5 | 73.4 | 0.18 | 73.6 | 22.2 MB | 19.0 ms | 31.9 MB | 3.9x |
+  | Q12 | 34.3 | 91.2 | 0.32 | 91.5 | 205.0 MB | 41.7 ms | 91.3 MB | 2.2x |
+  | Q13 | 28.0 | 421.2 | 0.23 | 421.5 | 145.9 MB | 116.0 ms | 77.7 MB | 3.6x |
+  | Q14 | 33.7 | 85.1 | 0.18 | 85.3 | 26.4 MB | 50.6 ms | 149.1 MB | 1.7x |
+  | Q15 | 52.9 | 101.6 | 0.12 | 101.8 | 94.0 MB | 36.1 ms | 113.3 MB | 2.8x |
+  | Q16 | 39.1 | 1044.4 | 1.00 | 1045.5 | 121.0 MB | 24.6 ms | 10.4 MB | 42.5x |
+  | Q17 | 58.6 | 440.9 | 0.14 | 441.0 | 5.1 MB | 59.5 ms | 208.0 MB | 7.4x |
+  | Q18 | 53.4 | 973.5 | 0.25 | 973.9 | 978.6 MB | 72.4 ms | 110.4 MB | 13.5x |
+  | Q19 | 32.0 | 121.0 | 0.18 | 121.2 | 2.8 MB | 59.4 ms | 146.9 MB | 2.0x |
+  | Q20 | 77.8 | 400.6 | 0.65 | 401.3 | 187.9 MB | 47.0 ms | 122.6 MB | 8.5x |
+  | Q21 | 108.5 | 1194.1 | 4.53 | 1198.6 | 118.6 MB | 121.0 ms | 236.1 MB | 9.9x |
+  | Q22 | 30.2 | 325.3 | 0.24 | 325.5 | 18.1 MB | 23.8 ms | 24.7 MB | 13.7x |
+
+  Query elapsed values and peak-memory values are medians of the three Vein runs; DuckDB time and data-read are medians of its three profiles. Q10's separate JSONL run took 10.49 s end-to-end, of which 9.73 s was formatting/printing 60,971 rows; its timing-only median total was 0.67 s. Q6's scan/filter execution is 1.6x DuckDB, while join, aggregation, and correlated-subquery cases range up to 42.5x. Q16 is a clear outlier: DuckDB reports 10.4 MB read and 24.6 ms total, while Vein takes 1.05 s and reaches 121.0 MB tracked peak; per-operator and Vein I/O counters are needed to isolate pruning versus DISTINCT aggregation.
+
+- [ ] Copied-byte counts remain uninstrumented (`copied_bytes=unmeasured`), and DuckDB peak memory was not captured. Vein tracked peak is query reservation accounting, not process RSS; no end-to-end zero-copy claim is supported. Vein timing-only execution excludes row serialization, while DuckDB uses its query profile total, so these ratios are directional rather than claims of identical timing boundaries.
 - [ ] Playwright browser UI tests were not run in this validation pass; the Node Worker tests and static website build passed.
 
 Earlier full-data CLI timing snapshot (Vein ms / DuckDB ms; one run, end-to-end, uncontrolled cache/thread settings):

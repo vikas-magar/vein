@@ -176,6 +176,7 @@ WHERE orders.o_orderdate >= DATE '1993-10-01'
 GROUP BY customer.c_custkey, customer.c_name, customer.c_acctbal, customer.c_phone,
          nation.n_name, customer.c_address, customer.c_comment
 ORDER BY revenue DESC
+LIMIT 20
 
 -- name: q11-important-stock-identification
 SELECT partsupp.ps_partkey,

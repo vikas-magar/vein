@@ -43,7 +43,7 @@ pub(super) fn prepare(
             Arc::new(SortPipelineState::new_with_processor(
                 plan.clone(),
                 Some(*output_columns as usize),
-                None,
+                plan.limit,
                 context.memory_tracker(),
                 SortExecutionConfig::default(),
                 processor,

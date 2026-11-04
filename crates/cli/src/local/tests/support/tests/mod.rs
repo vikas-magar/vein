@@ -25,7 +25,7 @@ fn plan_search_walks_unary_nodes_and_checks_join_probe_before_build() {
     });
     let sorted = node(PhysicalPlanOperator::Sort {
         input: join,
-        plan: SortPlan { keys: Vec::new() },
+        plan: SortPlan { keys: Vec::new(), limit: None },
         key_program: None,
         output_columns: 0,
     });

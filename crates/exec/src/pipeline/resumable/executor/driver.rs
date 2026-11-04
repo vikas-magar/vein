@@ -39,7 +39,12 @@ impl PipelineExecutor {
         let batch = rows.is_some();
         let port = self.instance.definition().stages()[index].definition().phase().input_port()
             .ok_or_else(|| VeinError::internal("pipeline source cannot receive an input event"))?;
-        match self.instance.stage_mut(index).unwrap().push_input(port, input)? {
+        let started = Instant::now();
+        let handoff = self.instance.stage_mut(index).unwrap().push_input(port, input);
+        if let Some(metrics) = &self.metrics {
+            metrics.input_elapsed(index, started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
+        }
+        match handoff? {
             Handoff::Accepted => {
                 if let (Some(metrics), Some(rows)) = (&self.metrics, rows) { metrics.input(index, rows); }
                 if batch {

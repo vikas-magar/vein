@@ -6,6 +6,22 @@ use crate::expression::value::ExpressionValue;
 use crate::pipeline::{DataChunkView, ViewColumnRef, ViewInputRows};
 
 #[test]
+fn dense_offset_segment_shares_values_and_preserves_nulls() {
+    let array = Arc::new(Int64Array::from(vec![Some(10), None, Some(30), Some(40)]));
+    let source = crate::pipeline::test_support::dense_view(vec![array.clone() as ArrayRef]);
+    let value = ExpressionValue::view_column(Arc::new(source.slice_rows(1, 3).unwrap()), 0).unwrap();
+    let segment = value.segment(0, 2, 3).unwrap();
+    assert_eq!(segment.len(), 2);
+    assert!(!segment.is_scalar());
+    let output = segment.into_array().unwrap();
+    let output = output.as_any().downcast_ref::<Int64Array>().unwrap();
+    use arrow::array::Array;
+    assert!(output.is_null(0));
+    assert_eq!(output.value(1), 30);
+    assert_eq!(output.values().as_ptr(), array.values().as_ptr().wrapping_add(1));
+}
+
+#[test]
 fn repeated_view_rows_are_one_zero_copy_scalar_segment() {
     let source = crate::pipeline::test_support::dense_view(vec![
         Arc::new(Int64Array::from(vec![10, 20, 30])) as ArrayRef,

@@ -22,6 +22,8 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
 const WORK_QUANTUM: usize = crate::operators::join::hash_table::probe::control::MAX_WORK_BETWEEN_POLLS;
+/// Keeps resumable turns small while emitting downstream-sized join views.
+const OUTPUT_BATCH_ROWS: usize = 1024;
 
 pub(super) struct JoinProbeStage {
     table_slot: Arc<Mutex<Option<Arc<HashTable>>>>,
@@ -35,6 +37,7 @@ pub(super) struct JoinProbeStage {
     input: Option<DataChunkView>,
     build_matches: Option<BuildMatchSet>,
     output_rows: Vec<OutputRow>,
+    residual_rows: Vec<OutputRow>,
     build_output_position: usize,
     ended: bool,
     finished: bool,
@@ -72,6 +75,7 @@ impl JoinProbeStage {
             input: None,
             build_matches: None,
             output_rows: Vec::new(),
+            residual_rows: Vec::new(),
             build_output_position: 0,
             ended: false,
             finished: false,

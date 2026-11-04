@@ -71,12 +71,22 @@ impl SpilledJoinProbeStage {
         let mut load = self.loading.take().ok_or_else(|| VeinError::internal("join build load disappeared"))?;
         let next = load.reader.as_mut().and_then(Iterator::next);
         if let Some(batch) = next {
-            let view = payload_view(
-                crate::pipeline::arrow_adapter::from_record_batch(batch.map_err(|error| {
-                    VeinError::internal(format!("decode join build run: {error}"))
-                })?)?,
-                &self.build_schema, &self.tracker,
-            )?;
+            let decoded = crate::pipeline::arrow_adapter::from_record_batch(batch.map_err(|error| {
+                VeinError::internal(format!("decode join build run: {error}"))
+            })?)?;
+            let view = match payload_view(
+                decoded, &self.build_schema, &self.tracker,
+            ) {
+                Ok(view) => view,
+                Err(VeinError::ResourceExhausted { .. }) => {
+                    // The decoded payload is larger than the remaining budget.
+                    // Restart from the intact run with smaller hash partitions;
+                    // dropping this load releases its partial table and headroom.
+                    self.partitioning = Some(PartitionWork::new(load.pair));
+                    return Ok(OperatorStep::Runnable);
+                }
+                Err(error) => return Err(error),
+            };
             match load.sink.accumulate(view) {
                 Ok(()) => {}
                 Err(VeinError::ResourceExhausted { .. }) => {

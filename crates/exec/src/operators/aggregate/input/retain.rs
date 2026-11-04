@@ -16,8 +16,9 @@ pub(super) fn retain_new_groups(
     let groups_store = &mut sink.groups;
     let aggregate_states = &mut sink.aggregate_states;
     let metrics = &mut sink.metrics;
+    let metrics_enabled = metrics.enabled;
     let new_groups = &mut sink.batch_new_groups;
-    let materialize_started = Instant::now();
+    let materialize_started = metrics_enabled.then(Instant::now);
     if let Err(error) = groups_store.try_reserve(new_groups.len()) {
         rollback_new_groups(
             index,
@@ -137,16 +138,16 @@ pub(super) fn retain_new_groups(
         } else {
             batch.selection.get_index(logical_row)
         };
-        metrics.retained_key_slots_initialized = metrics
-            .retained_key_slots_initialized
-            .saturating_add(groups as u64);
+        if metrics_enabled {
+            metrics.retained_key_slots_initialized = metrics.retained_key_slots_initialized.saturating_add(groups as u64);
+        }
         let location = key_batch.map(|batch| GroupKeyLocation { batch, row });
         let slot = AggregateSink::push_group(groups_store, aggregate_states, hashes[candidate], set_id, location)?;
         debug_assert_eq!(slot, group_slot_base + new_group_index);
     }
-    metrics.new_groups = metrics.new_groups.saturating_add(new_groups.len() as u64);
-    metrics.group_materialize_ns = metrics
-        .group_materialize_ns
-        .saturating_add(materialize_started.elapsed().as_nanos() as u64);
+    if let Some(started) = materialize_started {
+        metrics.new_groups = metrics.new_groups.saturating_add(new_groups.len() as u64);
+        metrics.group_materialize_ns = metrics.group_materialize_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
     Ok(())
 }

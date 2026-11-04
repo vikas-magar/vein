@@ -12,7 +12,10 @@ fn writer(tracker: QueryMemoryTracker) -> SortRunWriter {
         Arc::new(Int64Array::from(vec![Some(3), None, Some(1), Some(1)])),
     ]);
     SortRunWriter::new(
-        SortPlan { keys: vec![SortKey { column: 0, ascending: true, nulls_first: true }] },
+        SortPlan {
+            keys: vec![SortKey { column: 0, ascending: true, nulls_first: true }],
+            limit: None,
+        },
         vec![input],
         Arc::new(Schema::new(vec![Field::new("value", DataType::Int64, true)])),
         tracker,

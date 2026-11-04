@@ -18,6 +18,8 @@ pub struct QueryProgress {
     pub memory_peak_bytes: usize,
     /// Current accounted spill bytes.
     pub spill_used_bytes: u64,
+    /// Arrow buffer footprint gathered while preparing client-visible results.
+    pub output_materialized_buffer_bytes: u64,
 }
 
 impl QueryExecutionResources {
@@ -32,6 +34,7 @@ impl QueryExecutionResources {
             memory_used_bytes: self.memory.used(),
             memory_peak_bytes: self.memory.peak(),
             spill_used_bytes: self.memory.spill_bytes_used(),
+            output_materialized_buffer_bytes: self.telemetry.snapshot().output_materialized_buffer_bytes,
         }
     }
 }

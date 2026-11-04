@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::estimation::{CardinalityEstimator, NodeEstimate, StatisticsEstimator};
 use common::statistics::QueryStatisticsContext;
+use functions::{AggregateDecomposition, AggregateDecompositionProvider};
 use plan::{TableMetadata, TableStatistics};
 
 mod diagnostics;
@@ -241,6 +242,7 @@ fn merge_runtime_statistics(
 pub struct OptimizerContext {
     config: Arc<OptimizerConfig>,
     statistics: Arc<dyn StatisticsProvider>,
+    aggregate_decompositions: Option<Arc<dyn AggregateDecompositionProvider>>,
 }
 
 impl OptimizerContext {
@@ -261,7 +263,27 @@ impl OptimizerContext {
         Self {
             config: Arc::new(config),
             statistics,
+            aggregate_decompositions: None,
         }
+    }
+
+    /// Installs aggregate capabilities from the engine's active function catalog.
+    pub fn with_aggregate_decomposition_provider(
+        mut self,
+        provider: Arc<dyn AggregateDecompositionProvider>,
+    ) -> Self {
+        self.aggregate_decompositions = Some(provider);
+        self
+    }
+
+    /// Returns a function-certified partial/final aggregate pair when available.
+    pub fn aggregate_decomposition(
+        &self,
+        name: &str,
+        argument_types: &[types::VeinDataType],
+        result_type: &types::VeinDataType,
+    ) -> Option<AggregateDecomposition> {
+        self.aggregate_decompositions.as_ref()?.decomposition(name, argument_types, result_type)
     }
 
     /// Returns the optimizer configuration.

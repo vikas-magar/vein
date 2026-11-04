@@ -102,6 +102,7 @@ impl AggregateSink {
         let mut sink = Self {
             plan,
             metrics: AggregateMetrics {
+                enabled: AggregateMetrics::enabled_for_current_run(),
                 grouping_sets: grouping_sets.len() as u64,
                 group_index_reserve_ns,
                 ..AggregateMetrics::default()
@@ -128,6 +129,7 @@ impl AggregateSink {
             tracker,
             spill_schema,
             spill_runs: Vec::new(),
+            has_input_batch: false,
             distinct_collectors: Vec::new(),
         };
         sink.initialize_distinct_collectors()?;

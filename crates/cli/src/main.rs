@@ -6,19 +6,12 @@ use exec::pipeline::DataChunkView;
 use futures::StreamExt;
 
 mod query_timing;
+mod query_config;
+mod query_profile;
 mod result_format;
 mod view_pretty;
 #[cfg(test)]
 mod tests;
-
-/// Rows the CLI renders before summarising the rest.
-///
-/// `pretty_format_batches` allocates a string per cell and lays out every row, so
-/// its cost grows with the result while a terminal can only show a screenful. The
-/// CLI renders a bounded prefix and reports the true total; set `VEIN_DISPLAY_ROWS`
-/// to raise the bound, or to `0` to render every row.
-const DISPLAY_ROWS: usize = 1_000;
-const QUERY_USAGE: &str = "usage: vein \"FROM table |> SELECT *\"";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -26,8 +19,9 @@ async fn main() -> Result<()> {
 
     common::logging::init("cli")?;
     let output_format = result_format::OutputFormat::from_env()?;
+    let profile_enabled = query_profile::enabled();
 
-    let query = query_argument(args.collect::<Vec<_>>().join(" "))?;
+    let query = query_config::query_argument(args.collect::<Vec<_>>().join(" "))?;
 
     let configured_data_root = std::env::var_os("VEIN_DATA_DIR");
     let data_root_source = if configured_data_root.is_some() {
@@ -52,6 +46,12 @@ async fn main() -> Result<()> {
     let request_id = query.request_id();
     let query_id = query.query_id();
     let is_write = query.is_write();
+    let profile = profile_enabled.then(|| {
+        query_profile::Capture::new(
+            query.physical_plan(0).cloned(),
+            query.statistics_context().clone(),
+        )
+    });
     let mut query = query.start()?;
     let control = query.control();
 
@@ -79,6 +79,9 @@ async fn main() -> Result<()> {
             total_us,
             "query_finished"
         );
+        if let Some(profile) = &profile {
+            eprintln!("{}", profile.render(control.progress().output_materialized_buffer_bytes));
+        }
         println!(
             "WRITE OK: table '{}' ({} rows)",
             receipt.destination, receipt.row_count
@@ -89,7 +92,7 @@ async fn main() -> Result<()> {
 
     let mut row_count = 0u64;
     let mut batch_count = 0u64;
-    let display_rows = display_row_limit();
+    let display_rows = query_config::display_row_limit();
     // Keep only the handle: a stdout guard must never span query execution awaits.
     let stdout = std::io::stdout();
     let mut format_us = 0u64;
@@ -109,8 +112,10 @@ async fn main() -> Result<()> {
     let mut shown: Vec<DataChunkView> = Vec::new();
     let mut shown_rows = 0usize;
 
+    let mut delivery_timing = query_timing::DeliveryTiming::new();
     while let Some(batch) = batches.next().await {
         let batch = batch.map_err(VeinError::from_shared)?;
+        delivery_timing.observe_batch();
         let batch_rows = batch.view().num_rows();
         row_count += batch_rows as u64;
         batch_count += 1;
@@ -118,7 +123,9 @@ async fn main() -> Result<()> {
             let format_started = Instant::now();
             writer.write_view_batch(batch.view())?;
             format_us = format_us.saturating_add(format_started.elapsed().as_micros() as u64);
-        } else if display_rows.is_none_or(|limit| shown_rows < limit) {
+        } else if !output_format.is_timing_only()
+            && display_rows.is_none_or(|limit| shown_rows < limit)
+        {
             let take = display_rows.map_or(batch_rows, |limit| {
                 (limit - shown_rows).min(batch_rows)
             });
@@ -129,10 +136,12 @@ async fn main() -> Result<()> {
         }
     }
 
+    let delivery = delivery_timing.finish();
+    let query_progress = control.progress();
     let format_started = Instant::now();
     if let Some(writer) = json_writer.as_mut() {
         writer.finish()?;
-    } else {
+    } else if !output_format.is_timing_only() {
         if shown_rows == 0 {
             println!("Query returned 0 rows");
         } else {
@@ -146,6 +155,9 @@ async fn main() -> Result<()> {
 
     let total_us = started.elapsed().as_micros() as u64;
     let execute_us = total_us.saturating_sub(prepare_us).saturating_sub(format_us);
+    if let Some(profile) = &profile {
+        eprintln!("{}", profile.render(query_progress.output_materialized_buffer_bytes));
+    }
     tracing::info!(
         target: "vein.audit",
         event = "query_finished",
@@ -165,32 +177,20 @@ async fn main() -> Result<()> {
         "Query completed: {row_count} rows in {} ms",
         total_us / 1000
     );
-    if output_format.is_json_lines() {
+    if output_format.emits_timing() {
         eprintln!(
             "{}",
-            query_timing::machine_timing_line(prepare_us, execute_us, format_us, total_us)
+            query_timing::machine_timing_line(
+                prepare_us,
+                execute_us,
+                format_us,
+                total_us,
+                delivery,
+                query_progress.memory_peak_bytes,
+                query_progress.spill_used_bytes,
+                query_progress.output_materialized_buffer_bytes,
+            )
         );
     }
     Ok(())
-}
-
-fn query_argument(query: String) -> Result<String> {
-    if query.is_empty() {
-        Err(VeinError::invalid_input(QUERY_USAGE))
-    } else {
-        Ok(query)
-    }
-}
-
-/// The row-render bound: `VEIN_DISPLAY_ROWS`, defaulting to [`DISPLAY_ROWS`], with
-/// `0` meaning render every row.
-fn display_row_limit() -> Option<usize> {
-    match std::env::var("VEIN_DISPLAY_ROWS") {
-        Ok(value) => match value.trim().parse::<usize>() {
-            Ok(0) => None,
-            Ok(limit) => Some(limit),
-            Err(_) => Some(DISPLAY_ROWS),
-        },
-        Err(_) => Some(DISPLAY_ROWS),
-    }
 }

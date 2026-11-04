@@ -147,6 +147,7 @@ pub struct AggregateSink {
     spill_schema: AggregateSpillSchema,
     spill_runs: Vec<SpillRun>,
     metrics: AggregateMetrics,
+    has_input_batch: bool,
     /// One spillable typed-key collector per distinct aggregate and grouping set.
     distinct_collectors: Vec<distinct::DistinctCollector>,
 }

@@ -2,10 +2,10 @@
 
 mod state;
 
-use types::VeinDataType;
 use error::{Result, VeinError};
+use types::VeinDataType;
 
-use super::{AggregateAccumulator, AggregateFunction, AggregateOperation};
+use super::{AggregateAccumulator, AggregateDecomposition, AggregateFunction, AggregateMultiplicity, AggregateOperation};
 
 /// Runtime implementation for a built-in aggregate identity.
 #[derive(Clone)]
@@ -44,6 +44,51 @@ impl AggregateFunction for BuiltinAggregate {
             Some(&input),
             fallback,
         ))
+    }
+
+    fn partial_decomposition(
+        &self,
+        argument_types: &[VeinDataType],
+        result_type: &VeinDataType,
+    ) -> Option<AggregateDecomposition> {
+        if self.operation == AggregateOperation::Count
+            && result_type == &VeinDataType::Int64
+        {
+            return Some(AggregateDecomposition {
+                partial_function: "count".into(),
+                partial_result_type: VeinDataType::Int64,
+                combine_function: "sum".into(),
+                combine_result_type: VeinDataType::Int64,
+                multiplicity: AggregateMultiplicity::Linear,
+            });
+        }
+        let [VeinDataType::Decimal128(_, scale)] = argument_types else { return None };
+        if self.operation != AggregateOperation::Sum
+            || self.return_type(argument_types).ok().as_ref() != Some(result_type)
+        {
+            return None;
+        }
+        let wide = VeinDataType::Decimal256(76, *scale);
+        Some(AggregateDecomposition {
+            partial_function: "sum".into(),
+            partial_result_type: wide.clone(),
+            combine_function: "sum".into(),
+            combine_result_type: wide,
+            multiplicity: AggregateMultiplicity::Linear,
+        })
+    }
+
+    fn accepts_result_type(
+        &self,
+        argument_types: &[VeinDataType],
+        result_type: &VeinDataType,
+    ) -> Result<bool> {
+        let inferred = self.return_type(argument_types)?;
+        if &inferred == result_type {
+            return Ok(true);
+        }
+        Ok(self.partial_decomposition(argument_types, &inferred)
+            .is_some_and(|decomposition| &decomposition.partial_result_type == result_type))
     }
 
     fn create_accumulator(

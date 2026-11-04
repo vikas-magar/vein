@@ -56,31 +56,21 @@ pub(super) async fn prepare(
     )
         .await?;
     let dictionary_columns = dictionary_column_indices(request.column_encoding_hints);
-    let options = if dictionary_columns.is_empty() {
-        ArrowReaderOptions::new()
+    let arrow_metadata = if dictionary_columns.is_empty() {
+        prepared_file.arrow_metadata.as_ref().clone()
     } else {
-        let metadata = ArrowReaderMetadata::try_new(
-            Arc::clone(&prepared_file.metadata),
-            ArrowReaderOptions::new(),
-        )
-            .map_err(|error| {
-                VeinError::internal(format!(
-                    "Failed to infer Parquet schema for '{path}': {error}"
-                ))
-            })?;
         let schema = dictionary_schema_hint(
-            metadata.schema(),
+            prepared_file.arrow_metadata.schema(),
             request.projected,
             &dictionary_columns,
         )?;
-        ArrowReaderOptions::new().with_schema(schema)
-    };
-    let arrow_metadata = ArrowReaderMetadata::try_new(prepared_file.metadata, options)
+        ArrowReaderMetadata::try_new(prepared_file.metadata, ArrowReaderOptions::new().with_schema(schema))
         .map_err(|error| {
             VeinError::internal(format!(
                 "Failed to configure Parquet reader for '{path}': {error}"
             ))
-        })?;
+        })?
+    };
     let mut builder = ParquetRecordBatchStreamBuilder::new_with_metadata(
         prepared_file.reader,
         arrow_metadata,
@@ -90,7 +80,8 @@ pub(super) async fn prepare(
     } else {
         ArrowReaderMetrics::disabled()
     };
-    builder = builder.with_metrics(reader_metrics.clone());
+    builder = builder.with_metrics(reader_metrics.clone())
+        .with_row_selection_policy(crate::scan::parquet::read_strategy::configured()?);
     let projection = scan_projection(
         builder.schema(),
         request.projected,

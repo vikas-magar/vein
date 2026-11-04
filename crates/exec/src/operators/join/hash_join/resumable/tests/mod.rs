@@ -15,6 +15,7 @@ use types::VeinDataType;
 
 mod existence;
 mod lifecycle;
+mod parallelism;
 mod residual;
 mod semantics;
 
@@ -39,14 +40,7 @@ fn plan(kind: JoinKind, cross: bool, outputs: Vec<JoinOutput>, residual: Option<
 }
 
 fn execute(plan: JoinPlan, build: DataChunkView, probes: Vec<DataChunkView>, residual: Option<Arc<dyn BatchProcessor>>) -> common::Result<Vec<DataChunkView>> {
-    let field = || Field::new("v", DataType::Int64, true);
-    let child_schema = Arc::new(Schema::new(vec![field(), field()]));
-    let output_schema = Arc::new(Schema::new(vec![Field::new("o", DataType::Int64, true); plan.outputs.len()]));
-    let metadata = Arc::new(OperatorMetadata::new(
-        OperatorNodeId::new(1), OperatorRole::Transform,
-        vec![OperatorChild { node: OperatorNodeId::new(2), schema: Arc::clone(&child_schema) },
-             OperatorChild { node: OperatorNodeId::new(3), schema: child_schema }],
-        Some(output_schema))?);
+    let metadata = metadata(&plan)?;
     let state = JoinPipelineState::new(plan, metadata, QueryMemoryTracker::unlimited(CancellationToken::new()), residual)?;
     let mut build_stage = state.create_stage(PipelinePhase::Sink(OperatorInputPort::new(1)))?;
     assert!(matches!(build_stage.push_input(OperatorInputPort::new(1), InputEvent::Batch(build))?, Handoff::Accepted));
@@ -65,6 +59,17 @@ fn execute(plan: JoinPlan, build: DataChunkView, probes: Vec<DataChunkView>, res
     drive_to_finish(probe_stage.as_mut(), &mut output)?;
     state.combine_stage(PipelinePhase::Transform(OperatorInputPort::new(0)), probe_stage.take_local_state()?)?;
     Ok(output)
+}
+
+fn metadata(plan: &JoinPlan) -> common::Result<Arc<OperatorMetadata>> {
+    let field = || Field::new("v", DataType::Int64, true);
+    let child_schema = Arc::new(Schema::new(vec![field(), field()]));
+    let output_schema = Arc::new(Schema::new(vec![Field::new("o", DataType::Int64, true); plan.outputs.len()]));
+    Ok(Arc::new(OperatorMetadata::new(
+        OperatorNodeId::new(1), OperatorRole::Transform,
+        vec![OperatorChild { node: OperatorNodeId::new(2), schema: Arc::clone(&child_schema) },
+             OperatorChild { node: OperatorNodeId::new(3), schema: child_schema }],
+        Some(output_schema))?))
 }
 
 fn drive_until_blocked(stage: &mut dyn ErasedResumableOperator, output: &mut Vec<DataChunkView>) -> common::Result<()> {

@@ -4,15 +4,34 @@ use std::any::Any;
 use std::ops::Range;
 
 use arrow::array::ArrayRef;
-use types::VeinDataType;
 use error::Result;
+use types::VeinDataType;
 
+use super::AggregateDecomposition;
 use crate::FunctionInput;
 
 /// Creates typed accumulator state for one aggregate call.
 pub trait AggregateFunction: Send + Sync {
     /// Infers the result type from the bound input types.
     fn return_type(&self, argument_types: &[VeinDataType]) -> Result<VeinDataType>;
+
+    /// Declares an equivalent partial/final aggregation pair, when supported.
+    fn partial_decomposition(
+        &self,
+        _argument_types: &[VeinDataType],
+        _result_type: &VeinDataType,
+    ) -> Option<AggregateDecomposition> {
+        None
+    }
+
+    /// Validates a planned state type; partial kernels may accept a wider state.
+    fn accepts_result_type(
+        &self,
+        argument_types: &[VeinDataType],
+        result_type: &VeinDataType,
+    ) -> Result<bool> {
+        Ok(&self.return_type(argument_types)? == result_type)
+    }
 
     /// Creates empty state sized by later calls to `ensure_groups`.
     fn create_accumulator(

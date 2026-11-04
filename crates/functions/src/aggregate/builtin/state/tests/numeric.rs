@@ -7,7 +7,7 @@ use arrow::datatypes::i256;
 fn sum_state(input_type: DataType, result_type: DataType) -> Box<dyn AggregateAccumulator> {
     FunctionRegistry::with_builtins()
         .create_aggregate_accumulator("sum", &[types::VeinDataType::try_from(&input_type).unwrap()],
-            &types::VeinDataType::try_from(&result_type).unwrap())
+                                      &types::VeinDataType::try_from(&result_type).unwrap())
         .expect("create registered SUM accumulator")
 }
 
@@ -37,6 +37,40 @@ fn float16_and_float32_sum_emit_widened_float64_results() {
             .downcast_ref::<Float64Array>()
             .expect("widened Float64 result");
         assert_eq!(sum.value(0), 4.0);
+    }
+}
+
+#[test]
+fn sum_batch_preserves_nulls_arbitrary_groups_and_segment_boundaries() {
+    let input = ArrayInput(Arc::new(Int64Array::from(vec![Some(10), None, Some(30), Some(40)])));
+    let segmented = ChunkedInput { input: &input, max_segment_len: 2 };
+    let groups = [2, 0, 1, 2];
+    let (mut state, _) = accumulator("sum", DataType::Int64);
+    state.ensure_groups(3).expect("allocate groups");
+    state.update_batch(&[FunctionInput::new(&segmented, groups.len())], &groups)
+        .expect("update segmented SUM");
+
+    let output = state.finalize(0..3).expect("finalize grouped SUM");
+    let sums = output.as_any().downcast_ref::<Decimal256Array>().expect("widened SUM result");
+    assert!(sums.is_null(0));
+    assert_eq!(types::wide_integer::decode(sums.value(1)).unwrap(), 30);
+    assert_eq!(types::wide_integer::decode(sums.value(2)).unwrap(), 50);
+}
+
+#[test]
+fn min_and_max_batches_update_independent_groups() {
+    let input = ArrayInput(Arc::new(Int64Array::from(vec![Some(5), Some(2), None, Some(8)])));
+    let segmented = ChunkedInput { input: &input, max_segment_len: 2 };
+    let groups = [1, 0, 1, 0];
+
+    for (name, expected) in [("min", [2, 5]), ("max", [8, 5])] {
+        let (mut state, _) = accumulator(name, DataType::Int64);
+        state.ensure_groups(2).expect("allocate groups");
+        state.update_batch(&[FunctionInput::new(&segmented, groups.len())], &groups)
+            .expect("update grouped extrema");
+        let output = state.finalize(0..2).expect("finalize extrema");
+        let values = output.as_any().downcast_ref::<Int64Array>().expect("Int64 result");
+        assert_eq!(values.values(), &expected);
     }
 }
 

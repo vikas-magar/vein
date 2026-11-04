@@ -13,4 +13,5 @@ plan = { path = "../plan" }
 parser = { path = "../parser" }
 error = { path = "../error" }
 types = { path = "../types" }
+functions = { path = "../functions" }
 tracing = { workspace = true }

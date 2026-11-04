@@ -23,7 +23,7 @@ pub(in crate::scan::parquet::execute::file) struct ReadyScan<'a> {
 
 pub(in crate::scan::parquet::execute::file) fn log_ready(scan: ReadyScan<'_>) {
     let summary = scan.summary;
-    tracing::info!(
+    tracing::debug!(
         target: "vein.parquet_audit",
         event = "scan_ready",
         source_id = %common::logging::LogLocation::from(scan.path),

@@ -56,6 +56,10 @@ pub trait ExpressionEvaluationContext {
 
 /// Evaluates one category of typed expression node.
 pub trait ExpressionKernel: Send + Sync {
+    /// Explicitly permits the standard typed scan-predicate semantics for this node.
+    fn supports_scan_preparation(&self) -> bool { false }
+    /// Opts into input-independent preparation. Errors remain lazy at evaluation.
+    fn prepare_constant(&self, _: &PhysicalExpr) -> Option<Result<ExpressionValue>> { None }
     /// Returns the node category handled by this kernel.
     fn kind(&self) -> ExpressionNodeKind;
     /// Evaluates the node using shared recursive evaluation services.
@@ -76,12 +80,26 @@ pub trait ExpressionKernelProvider: Send + Sync {
 pub struct ExpressionKernelFn<F> {
     kind: ExpressionNodeKind,
     evaluate: F,
+    prepare: Option<fn(&PhysicalExpr) -> Result<ExpressionValue>>,
+    scan_preparation: bool,
 }
 
 impl<F> ExpressionKernelFn<F> {
     /// Creates a kernel adapter for one typed node category.
     pub fn new(kind: ExpressionNodeKind, evaluate: F) -> Self {
-        Self { kind, evaluate }
+        Self { kind, evaluate, prepare: None, scan_preparation: false }
+    }
+
+    /// Enables constant preparation only for kernels with input-independent semantics.
+    pub fn with_constant_preparation(mut self, prepare: fn(&PhysicalExpr) -> Result<ExpressionValue>) -> Self {
+        self.prepare = Some(prepare);
+        self
+    }
+
+    /// Opts into the standard comparison/Boolean scan-predicate compiler.
+    pub fn with_scan_preparation(mut self) -> Self {
+        self.scan_preparation = true;
+        self
     }
 }
 
@@ -94,6 +112,12 @@ where
     fn kind(&self) -> ExpressionNodeKind {
         self.kind
     }
+
+    fn prepare_constant(&self, expression: &PhysicalExpr) -> Option<Result<ExpressionValue>> {
+        self.prepare.map(|prepare| prepare(expression))
+    }
+
+    fn supports_scan_preparation(&self) -> bool { self.scan_preparation }
 
     fn evaluate(
         &self,

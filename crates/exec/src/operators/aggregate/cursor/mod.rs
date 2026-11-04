@@ -37,6 +37,15 @@ impl AggregateOutputCursor {
         let distinct = std::mem::take(&mut sink.distinct_collectors).into();
         Self { sink, batch_rows, spill_config, phase: Phase::Distinct, distinct, active: None }
     }
+
+    fn finish(&mut self) -> OperatorStep<()> {
+        self.phase = Phase::Finished;
+        if self.sink.metrics.enabled {
+            self.sink.metrics.emit();
+        }
+        OperatorStep::Finished
+    }
+
     pub(in crate::operators::aggregate) fn step(&mut self) -> Result<OperatorStep<()>> {
         self.sink.tracker.check_cancelled()?;
         let phase = std::mem::replace(&mut self.phase, Phase::Finished);
@@ -56,16 +65,20 @@ impl AggregateOutputCursor {
                 Ok(OperatorStep::Runnable)
             }
             Phase::Memory(start) => {
-                if start == self.sink.groups.len() { return Ok(OperatorStep::Finished); }
+                if start == self.sink.groups.len() { return Ok(self.finish()); }
                 let end = start.saturating_add(self.batch_rows.get()).min(self.sink.groups.len());
                 let output = self.sink.output_range_view(start..end)?;
                 self.phase = Phase::Memory(end);
                 Ok(OperatorStep::Output(output))
             }
             Phase::Spill(mut cursor) => {
-                let step = cursor.step()?;
-                if !matches!(step, OperatorStep::Finished) { self.phase = Phase::Spill(cursor); }
-                Ok(step)
+                match cursor.step()? {
+                    OperatorStep::Finished => Ok(self.finish()),
+                    step => {
+                        self.phase = Phase::Spill(cursor);
+                        Ok(step)
+                    }
+                }
             }
             Phase::Finished => Ok(OperatorStep::Finished),
         }

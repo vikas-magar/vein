@@ -42,8 +42,7 @@ impl MemoryReservation {
     pub fn shrink(&mut self, bytes: usize) {
         let released = bytes.min(self.bytes);
         self.bytes -= released;
-        let used = self.tracker.inner.used.fetch_sub(released, Ordering::AcqRel) - released;
-        trace_release(&self.tracker, released, used);
+        self.tracker.inner.used.fetch_sub(released, Ordering::AcqRel);
     }
 
     /// Transfer another reservation into this owner.
@@ -65,16 +64,6 @@ impl MemoryReservation {
 impl Drop for MemoryReservation {
     fn drop(&mut self) {
         let released = self.bytes;
-        let used = self.tracker.inner.used.fetch_sub(released, Ordering::AcqRel)
-            .saturating_sub(released);
-        trace_release(&self.tracker, released, used);
-    }
-}
-
-fn trace_release(tracker: &QueryMemoryTracker, released: usize, used: usize) {
-    if tracing::enabled!(target: "vein.audit", tracing::Level::DEBUG) {
-        tracing::debug!(target: "vein.audit", event = "memory_reservation_released",
-            released_bytes = released, memory_used_bytes = used, memory_peak_bytes = tracker.peak(),
-            memory_limit_bytes = tracker.limit(), "memory_reservation_released");
+        self.tracker.inner.used.fetch_sub(released, Ordering::AcqRel);
     }
 }

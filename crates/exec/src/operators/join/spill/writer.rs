@@ -11,6 +11,10 @@ use crate::memory::QueryMemoryTracker;
 use crate::pipeline::DataChunkView;
 use crate::spill::{IpcRunWriter, PendingSpillRun, SpillRun, SpillWriteHandle};
 
+#[path = "writer/batch.rs"]
+mod batch;
+use batch::SpillViewBatch;
+
 const HASH_FIELD: &str = "__vein_join_hash";
 
 /// Stable typed layout shared by the build and probe spill runs of a join.
@@ -65,6 +69,7 @@ pub(crate) struct JoinSpillWriter {
     writer: IpcRunWriter<SpillWriteHandle>,
     schema: JoinSpillSchema,
     tracker: QueryMemoryTracker,
+    batch: SpillViewBatch,
     rows: u64,
     has_null_keys: bool,
 }
@@ -80,6 +85,7 @@ impl JoinSpillWriter {
             writer,
             schema,
             tracker,
+            batch: SpillViewBatch::new(),
             rows: 0,
             has_null_keys: false,
         })
@@ -126,21 +132,50 @@ impl JoinSpillWriter {
 
     pub(super) fn write_view(&mut self, view: &DataChunkView) -> Result<()> {
         self.tracker.check_cancelled()?;
-        // A decoder must retain every array in an IPC record batch at once.
-        // Keep the persisted batch boundary bounded even when upstream supplies
-        // a large view; row windows retain the original Arrow payload buffers.
-        let batch_rows = super::JoinSpillExecutionConfig::default().rows_per_step().get();
-        for offset in (0..view.num_rows()).step_by(batch_rows) {
+        let mut offset = 0;
+        while offset < view.num_rows() {
             self.tracker.check_cancelled()?;
-            let window = view.slice_rows(offset, batch_rows)?;
-            self.writer.write_view(&window, "write join IPC batch")?;
+            let target = self.batch.target_rows(&self.tracker, view.num_columns());
+            let remaining = target.saturating_sub(self.batch.rows()).max(1);
+            let bounded = super::JoinSpillExecutionConfig::default()
+                .rows_per_batch(view, &self.tracker)?;
+            let count = remaining.min(bounded).min(view.num_rows() - offset);
+            let window = view.slice_rows(offset, count)?;
+            match self.batch.push(window, &self.tracker) {
+                Ok(()) => {
+                    self.rows = self.rows.saturating_add(count as u64);
+                    offset += count;
+                }
+                Err(error @ VeinError::ResourceExhausted { .. }) if !self.batch.is_empty() => {
+                    self.flush_batch()?;
+                    let _ = error;
+                }
+                Err(VeinError::ResourceExhausted { .. }) => {
+                    let window = view.slice_rows(offset, count)?;
+                    self.writer.write_view(&window, "write join IPC batch")?;
+                    self.rows = self.rows.saturating_add(count as u64);
+                    offset += count;
+                }
+                Err(error) => return Err(error),
+            }
+            if self.batch.rows() >= self.batch.target_rows(&self.tracker, view.num_columns()) {
+                self.flush_batch()?;
+            }
         }
-        self.rows = self.rows.saturating_add(view.num_rows() as u64);
         Ok(())
     }
 
-    pub(crate) fn finish(self) -> Result<JoinSpillRun> {
+    fn flush_batch(&mut self) -> Result<()> {
+        if let Some((view, reservation)) = self.batch.take()? {
+            self.writer.write_view(&view, "write join IPC batch")?;
+            drop(reservation);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> Result<JoinSpillRun> {
         self.tracker.check_cancelled()?;
+        self.flush_batch()?;
         let output = self.writer.finish("finish join IPC run")?;
         let run = self.pending.commit(output)?;
         Ok(JoinSpillRun {

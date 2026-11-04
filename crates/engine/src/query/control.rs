@@ -26,6 +26,10 @@ impl QueryControl {
     pub fn record_encoding_ns(&self, elapsed_ns: u64) {
         self.resources.telemetry().record_encoding(elapsed_ns);
     }
+    /// Records Arrow buffers gathered while preparing a client result packet.
+    pub fn record_output_materialized_buffer_bytes(&self, bytes: usize) {
+        self.resources.telemetry().record_output_materialized_buffer_bytes(bytes);
+    }
     /// Records time spent handing encoded bytes to the client transport.
     pub fn record_transport_ns(&self, elapsed_ns: u64) {
         self.resources.telemetry().record_transport(elapsed_ns);

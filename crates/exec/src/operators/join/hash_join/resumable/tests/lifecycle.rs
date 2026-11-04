@@ -87,7 +87,7 @@ fn single_join_null_extends_a_probe_without_a_match() {
         vec![view(&[Some(2)], &[Some(20)])],
         None,
     )
-    .expect("single join with no match");
+        .expect("single join with no match");
 
     assert_eq!(output_pairs(&output), vec![(Some(20), None)]);
 }
@@ -100,7 +100,7 @@ fn full_join_preserves_cardinality_for_zero_column_output() {
         vec![view(&[Some(1), Some(2)], &[Some(100), Some(200)])],
         None,
     )
-    .expect("full join with zero output columns");
+        .expect("full join with zero output columns");
 
     assert_eq!(output.iter().map(DataChunkView::num_rows).sum::<usize>(), 4);
     assert!(output.iter().all(|batch| batch.num_columns() == 0));
@@ -123,11 +123,67 @@ fn join_output_keeps_probe_and_build_payload_buffers_shared() {
         vec![crate::pipeline::test_support::dense_view(vec![probe_key, Arc::clone(&probe_payload)])],
         None,
     )
-    .expect("inner join output views");
+        .expect("inner join output views");
 
     assert_eq!(output.iter().map(DataChunkView::num_rows).sum::<usize>(), 1);
     let probe_source = output[0].resolve(0, 0).unwrap().unwrap().0;
     let build_source = output[0].resolve(1, 0).unwrap().unwrap().0;
     assert!(Arc::ptr_eq(&probe_source, &probe_payload));
     assert!(Arc::ptr_eq(&build_source, &build_payload));
+}
+
+#[test]
+fn sparse_join_matches_coalesce_across_resumable_probe_quanta() {
+    let count = 20_000usize;
+    let build_keys = (0..count).step_by(12).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let build_values = build_keys.clone();
+    let probe_keys = (0..count).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let probe_values = probe_keys.clone();
+    let output = execute(
+        plan(JoinKind::Inner, false, vec![JoinOutput::Probe(1), JoinOutput::Build(1)], None),
+        view(&build_keys, &build_values),
+        vec![view(&probe_keys, &probe_values)],
+        None,
+    ).expect("sparse resumable inner join");
+
+    assert_eq!(output.iter().map(DataChunkView::num_rows).collect::<Vec<_>>(), vec![1024, 643]);
+    assert_eq!(output.iter().map(DataChunkView::num_rows).sum::<usize>(), 1667);
+}
+
+#[test]
+fn left_join_coalesces_matches_with_unmatched_rows_and_flushes_the_tail() {
+    let count = 2_049usize;
+    let build_keys = (0..count).step_by(12).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let build_values = build_keys.clone();
+    let probe_keys = (0..count).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let probe_values = probe_keys.clone();
+    let output = execute(
+        plan(JoinKind::Left, false, vec![JoinOutput::Probe(1), JoinOutput::Build(1)], None),
+        view(&build_keys, &build_values),
+        vec![view(&probe_keys, &probe_values)],
+        None,
+    ).expect("sparse resumable left join");
+
+    assert_eq!(output.iter().map(DataChunkView::num_rows).collect::<Vec<_>>(), vec![1024, 1024, 1]);
+    assert_eq!(output.iter().map(DataChunkView::num_rows).sum::<usize>(), count);
+}
+
+#[test]
+fn residual_join_keeps_accepted_rows_while_coalescing_probe_quanta() {
+    let count = 20_000usize;
+    let build_keys = (0..count).step_by(12).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let build_values = build_keys.clone();
+    let probe_keys = (0..count).map(|row| Some(row as i64)).collect::<Vec<_>>();
+    let probe_values = probe_keys.clone();
+    let (residual_plan, residual) = super::residual::residual(i64::MAX);
+    let output = execute(
+        plan(JoinKind::Inner, false,
+             vec![JoinOutput::Probe(1), JoinOutput::Build(1)], Some(residual_plan)),
+        view(&build_keys, &build_values),
+        vec![view(&probe_keys, &probe_values)],
+        Some(residual),
+    ).expect("sparse resumable inner join with residual");
+
+    assert_eq!(output.iter().map(DataChunkView::num_rows).collect::<Vec<_>>(), vec![1024, 643]);
+    assert_eq!(output.iter().map(DataChunkView::num_rows).sum::<usize>(), 1667);
 }

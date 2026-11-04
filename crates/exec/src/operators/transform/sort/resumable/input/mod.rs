@@ -17,8 +17,12 @@ pub(super) struct SortInput {
 
 impl SortInput {
     pub(super) fn new(tracker: &QueryMemoryTracker) -> Result<Self> {
-        Ok(Self { views: Vec::new(), runs: Vec::new(), schema: None,
-            workspace: tracker.reserve(0, "sort retained workspace")? })
+        Ok(Self {
+            views: Vec::new(),
+            runs: Vec::new(),
+            schema: None,
+            workspace: tracker.reserve(0, "sort retained workspace")?,
+        })
     }
 
     pub(super) fn account(view: &mut DataChunkView, tracker: &QueryMemoryTracker) -> Result<()> {
@@ -30,12 +34,32 @@ impl SortInput {
     }
 
     pub(super) fn retain(&mut self, view: &DataChunkView) -> Result<()> {
-        let bytes = view.num_rows().checked_mul(size_of::<RowRef>() * 2)
-            .and_then(|bytes| bytes.checked_add(size_of::<Option<DataChunkView>>() + size_of::<usize>()))
-            .ok_or_else(|| VeinError::internal("sort retained workspace overflow"))?;
+        let bytes = Self::workspace_bytes(view.num_rows(), 1)?;
         self.workspace.grow(bytes, "sort retained workspace")?;
         self.views.push(view.clone());
         Ok(())
+    }
+
+    pub(super) fn retain_reserved(&mut self, view: DataChunkView) -> Result<()> {
+        self.validate_schema(&view)?;
+        self.views.push(view);
+        Ok(())
+    }
+
+    pub(super) fn workspace_bytes(rows: usize, views: usize) -> Result<usize> {
+        rows.checked_mul(size_of::<RowRef>() * 2)
+            .and_then(|bytes| bytes.checked_add(views.checked_mul(
+                size_of::<Option<DataChunkView>>() + size_of::<usize>(),
+            )?))
+            .ok_or_else(|| VeinError::internal("sort retained workspace overflow"))
+    }
+
+    pub(super) fn required_workspace_bytes(&self) -> Result<usize> {
+        let rows = self.views.iter().try_fold(0usize, |total, view| {
+            total.checked_add(view.num_rows())
+                .ok_or_else(|| VeinError::internal("sort retained row count overflow"))
+        })?;
+        Self::workspace_bytes(rows, self.views.len())
     }
 
     pub(super) fn combine(&mut self, other: Self) -> Result<()> {

@@ -1,11 +1,16 @@
-use super::{input::SortInput, spill::RunSpiller, SortExecutionConfig};
-use crate::memory::QueryMemoryTracker;
+use super::{
+    SortExecutionConfig,
+    cursor::SortOutputCursor, input::SortInput, spill::RunSpiller,
+};
+use crate::memory::{MemoryReservation, QueryMemoryTracker};
 use crate::pipeline::DataChunkView;
 use crate::pipeline::resumable::{BatchProcessor, Handoff, InputEvent, LocalStateOperator,
-    OperatorInputPort, OperatorStep, ResumableOperator};
-use common::protocol::SortPlan;
+                                 OperatorInputPort, OperatorStep, ResumableOperator};
+use common::protocol::{LimitSpec, SortPlan};
 use common::{Result, VeinError};
 use std::convert::Infallible;
+
+mod top_n;
 
 pub(super) struct SortSinkStage {
     local: Option<SortInput>,
@@ -14,19 +19,38 @@ pub(super) struct SortSinkStage {
     ready: Option<DataChunkView>,
     spill: Option<RunSpiller>,
     plan: SortPlan,
+    limit: Option<LimitSpec>,
     tracker: QueryMemoryTracker,
     config: SortExecutionConfig,
     discard: bool,
+    local_top_n: Option<SortOutputCursor>,
+    local_candidate_workspace: Option<MemoryReservation>,
+    local_top_n_started: bool,
     ended: bool,
     finished: bool,
 }
 
 impl SortSinkStage {
     pub(super) fn new(processor: Option<Box<dyn BatchProcessor>>, plan: SortPlan,
-        tracker: QueryMemoryTracker, config: SortExecutionConfig, discard: bool) -> Result<Self> {
-        Ok(Self { local: Some(SortInput::new(&tracker)?), processor,
-            pending: None, ready: None, spill: None, plan, tracker, config, discard,
-            ended: false, finished: false })
+                      limit: Option<LimitSpec>, tracker: QueryMemoryTracker,
+                      config: SortExecutionConfig, discard: bool) -> Result<Self> {
+        Ok(Self {
+            local: Some(SortInput::new(&tracker)?),
+            processor,
+            pending: None,
+            ready: None,
+            spill: None,
+            plan,
+            limit,
+            tracker,
+            config,
+            discard,
+            local_top_n: None,
+            local_candidate_workspace: None,
+            local_top_n_started: false,
+            ended: false,
+            finished: false,
+        })
     }
 
     fn flush(&mut self, extra: Option<DataChunkView>) -> Result<()> {
@@ -36,7 +60,7 @@ impl SortSinkStage {
         views.extend(extra);
         let schema = local.schema.clone().ok_or_else(|| VeinError::internal("sort schema is missing"))?;
         self.spill = Some(RunSpiller::new(views, self.plan.clone(), schema,
-            self.tracker.clone(), self.config));
+                                          self.tracker.clone(), self.config));
         Ok(())
     }
 
@@ -97,7 +121,27 @@ impl ResumableOperator for SortSinkStage {
             }
             return Ok(OperatorStep::Runnable);
         }
+        if self.local_top_n.is_some() {
+            let step = self.local_top_n.as_mut()
+                .ok_or_else(|| VeinError::internal("local Top-N cursor is missing"))?
+                .step()?;
+            return match step {
+                OperatorStep::Output(view) => {
+                    self.retain_local_candidate(view)?;
+                    Ok(OperatorStep::Runnable)
+                }
+                OperatorStep::Runnable => Ok(OperatorStep::Runnable),
+                OperatorStep::Finished => {
+                    self.local_top_n = None;
+                    self.finish_local_top_n()?;
+                    self.finished = true;
+                    Ok(OperatorStep::Finished)
+                }
+                _ => Err(VeinError::internal("local Top-N cursor requested unavailable input")),
+            };
+        }
         if self.ended {
+            if self.start_local_top_n()? { return Ok(OperatorStep::Runnable); }
             self.finished = true;
             return Ok(OperatorStep::Finished);
         }

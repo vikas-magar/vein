@@ -31,7 +31,9 @@ impl<R: WaitRegistrar> PipelineScheduler<R> {
 
     fn turn(&self, lease: &mut Lease<R::Registration>, budget: NonZeroUsize) -> Result<bool> {
         if lease.executor.is_none() {
-            let instance = lease.definition.create_worker()?;
+            let instance = lease.definition.create_worker_for_slot(
+                lease.worker_slot, lease.worker_count,
+            )?;
             lease.executor = Some(PipelineExecutor::new_with_metrics(instance, lease.metrics.clone()));
         }
         let executor = lease.executor.as_mut().unwrap();

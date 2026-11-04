@@ -1,5 +1,5 @@
 use super::input::ProbeBatch;
-use super::{JoinProbeStage, WORK_QUANTUM};
+use super::{JoinProbeStage, OUTPUT_BATCH_ROWS, WORK_QUANTUM};
 use crate::operators::join::rows::{JoinType, OutputRow};
 use crate::pipeline::DataChunkView;
 use crate::pipeline::resumable::OperatorStep;
@@ -11,13 +11,17 @@ pub(super) fn finish_probe_batch(
     batch: &mut ProbeBatch,
 ) -> Result<(Option<DataChunkView>, bool)> {
     if !matches!(stage.join_type, JoinType::Left | JoinType::Full | JoinType::Single | JoinType::Anti | JoinType::NullAwareAnti) {
-        return Ok((None, true));
+        return Ok((flush_probe_output(stage, &batch.view)?, true));
     }
     let table = stage.table()?;
-    if stage.join_type == JoinType::NullAwareAnti && table.has_null_keys() { return Ok((None, true)); }
-    stage.output_rows.clear();
+    if stage.join_type == JoinType::NullAwareAnti && table.has_null_keys() {
+        return Ok((flush_probe_output(stage, &batch.view)?, true));
+    }
     let mut inspected = 0;
-    while batch.unmatched_position < batch.view.num_rows() && inspected < WORK_QUANTUM {
+    while batch.unmatched_position < batch.view.num_rows()
+        && inspected < WORK_QUANTUM
+        && stage.output_rows.len() < OUTPUT_BATCH_ROWS
+    {
         let row = batch.unmatched_position;
         batch.unmatched_position += 1;
         inspected += 1;
@@ -31,9 +35,21 @@ pub(super) fn finish_probe_batch(
         if keep { stage.output_rows.push(OutputRow { probe: Some(row as u32), build: None }); }
     }
     let done = batch.unmatched_position == batch.view.num_rows();
-    if stage.output_rows.is_empty() { return Ok((None, done)); }
-    let output = stage.output.compose(&table, Some(&batch.view), &stage.probe_types, &stage.output_rows)?;
-    Ok((Some(output), done))
+    if stage.output_rows.len() >= OUTPUT_BATCH_ROWS || done {
+        return Ok((flush_probe_output(stage, &batch.view)?, done));
+    }
+    Ok((None, false))
+}
+
+pub(super) fn flush_probe_output(
+    stage: &mut JoinProbeStage,
+    probe: &DataChunkView,
+) -> Result<Option<DataChunkView>> {
+    if stage.output_rows.is_empty() { return Ok(None); }
+    let table = stage.table()?;
+    let output = stage.output.compose(&table, Some(probe), &stage.probe_types, &stage.output_rows)?;
+    stage.output_rows.clear();
+    Ok(Some(output))
 }
 
 pub(super) fn finish_build_side(stage: &mut JoinProbeStage) -> Result<OperatorStep<Infallible>> {

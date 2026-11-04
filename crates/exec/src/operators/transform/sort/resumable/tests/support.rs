@@ -28,6 +28,7 @@ pub(super) fn plan(column: u32, nulls_first: bool) -> SortPlan {
             ascending: true,
             nulls_first,
         }],
+        limit: None,
     }
 }
 
@@ -129,7 +130,7 @@ pub(super) fn execute_projected(
     Ok((suspensions, output))
 }
 
-fn drive_sink(
+pub(super) fn drive_sink(
     stage: &mut dyn crate::pipeline::resumable::ErasedResumableOperator,
     finishing: bool,
 ) -> Result<()> {

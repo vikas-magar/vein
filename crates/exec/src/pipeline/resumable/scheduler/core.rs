@@ -5,6 +5,7 @@ use crate::pipeline::resumable::WaitCategory;
 use common::time::Instant;
 use common::{Result, VeinError};
 use std::collections::VecDeque;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::task::Waker;
 
@@ -16,6 +17,7 @@ pub(super) enum Terminal { Cancelled, Failed }
 pub(super) struct Task<G> {
     pub definition: Arc<ExecutablePipeline>,
     pub worker_slot: usize,
+    pub worker_count: NonZeroUsize,
     pub metrics: Option<Arc<PipelineTaskMetrics>>,
     pub state: TaskState,
     pub executor: Option<PipelineExecutor>,

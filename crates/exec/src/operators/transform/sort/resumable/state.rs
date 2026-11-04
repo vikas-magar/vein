@@ -110,8 +110,9 @@ impl PipelineOperatorState for SortPipelineState {
         let stage = match phase {
             PipelinePhase::Sink(_) => {
                 let processor = self.key_processor.as_ref().map(|processor| processor.fork()).transpose()?;
-                let sink = SortSinkStage::new(processor, self.plan.clone(), self.tracker.clone(),
-                    self.config, self.limit.is_some_and(|limit| limit.count == 0))?;
+                let sink = SortSinkStage::new(processor, self.plan.clone(), self.limit,
+                                              self.tracker.clone(), self.config,
+                                              self.limit.is_some_and(|limit| limit.count == 0))?;
                 resumable::erase_operator(sink, &self.metadata, phase)?
             }
             PipelinePhase::Source => {
@@ -122,7 +123,7 @@ impl PipelineOperatorState for SortPipelineState {
                 }
                 let input = std::mem::replace(&mut *self.lock_retained()?, SortInput::new(&self.tracker)?);
                 let source = SortSourceStage::new(input, self.plan.clone(), self.output_columns,
-                    self.limit, self.tracker.clone(), self.config)?;
+                                                  self.limit, self.tracker.clone(), self.config)?;
                 resumable::erase_operator(source, &self.metadata, phase)?
             }
             _ => unreachable!(),

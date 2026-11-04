@@ -1,9 +1,10 @@
 use super::super::{ErasedResumableOperator, OperatorCapabilities, OperatorMetadata};
+use super::WorkerExecutionContext;
 use common::Result;
 use common::protocol::PhysicalPlanNode;
 use common::protocol::pipeline_graph::PipelinePhase;
 use common::statistics::{OperatorStatisticsHandle, OperatorStatisticsIdentity, QueryStatisticsContext};
-use common::{VeinError};
+use common::VeinError;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -80,6 +81,14 @@ pub trait PipelineOperatorState: Send + Sync {
     fn capabilities(&self, phase: PipelinePhase) -> Result<OperatorCapabilities>;
     /// Creates a worker-local stage referencing this shared query state.
     fn create_stage(&self, phase: PipelinePhase) -> Result<Box<dyn ErasedResumableOperator>>;
+    /// Creates a stage with its stable pipeline worker slot.
+    fn create_stage_for_worker(
+        &self,
+        phase: PipelinePhase,
+        _worker: WorkerExecutionContext,
+    ) -> Result<Box<dyn ErasedResumableOperator>> {
+        self.create_stage(phase)
+    }
     /// Consumes completed worker state when combination is declared.
     fn combine_stage(&self, phase: PipelinePhase, local: Box<dyn Any + Send>) -> Result<()>;
 }

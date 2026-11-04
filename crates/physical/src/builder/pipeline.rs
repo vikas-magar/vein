@@ -18,6 +18,7 @@ mod join_keys;
 mod join_layout;
 mod join_lowering;
 mod node_lowering;
+mod sort_limit;
 mod statistics;
 mod extensions;
 mod name;

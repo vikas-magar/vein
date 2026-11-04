@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::pipeline::DataChunkView;
+use common::arrow::SelectionVector;
+use std::hash::BuildHasher;
 
 /// A type-resolved Arrow key column. Cloning an array only clones its shared
 /// buffers, so the sink can retain this view without copying key values.
@@ -24,7 +26,7 @@ pub(super) enum GroupKeyColumn {
     Utf8(StringArray),
     DictionaryUtf8(DictionaryArray<Int32Type>, StringArray),
     /// A source-backed grouping column that retains join row mappings.
-    View(DataChunkView),
+    View(view::ViewKeyColumn),
 }
 
 mod access;
@@ -34,3 +36,12 @@ mod materialize;
 mod view;
 
 pub(super) use materialize::key_column;
+
+pub(super) fn hash_single_key_batch<H: BuildHasher>(
+    key: &GroupKeyColumn,
+    selection: &SelectionVector,
+    builder: &H,
+    hashes: &mut Vec<u64>,
+) -> bool {
+    hash::hash_single_key_batch(key, selection, builder, hashes)
+}

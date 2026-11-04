@@ -74,6 +74,12 @@ pub struct SortKey {
 pub struct SortPlan {
     /// Sort keys in lexicographic priority order.
     pub keys: Vec<SortKey>,
+    /// Optional output window for a physical Top-N sort.
+    ///
+    /// Keeping the window with the ordering lets workers retain local candidates
+    /// before the global merge. Older serialized sort plans omit this field.
+    #[serde(default)]
+    pub limit: Option<LimitSpec>,
 }
 
 /// How a task aggregates its input, when the query groups or deduplicates.

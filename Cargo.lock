@@ -1447,6 +1447,7 @@ dependencies = [
  "catalog",
  "common",
  "error",
+ "functions",
  "parser",
  "plan",
  "tracing",

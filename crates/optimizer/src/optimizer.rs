@@ -18,6 +18,7 @@ use common::time::Instant;
 
 use common::statistics::QueryStatisticsContext;
 use error::{Result, VeinError};
+use functions::AggregateDecompositionProvider;
 use plan::{LogicalPlan, PlanTraversal};
 
 use crate::context::{
@@ -31,8 +32,8 @@ use crate::rules::{
     ColumnPruningRule, ConstantFoldingRule, ExistsDecorrelationRule, ExpressionSimplificationRule,
     FilterNormalizationRule, FilterTransitivityRule, InSubqueryJoinRule,
     JoinOnPredicatePushdownRule, JoinPredicateTransitivityRule, OuterJoinSimplificationRule,
-    PredicatePushdownRule, ScalarAggregateDecorrelationRule, ScanFilterPushdownRule,
-    ScanStatisticsPruningRule, SemiJoinPlacementRule,
+    InnerAggregatePushdownRule, OwnerOuterCountPushdownRule, PredicatePushdownRule, ScalarAggregateDecorrelationRule,
+    ScanFilterPushdownRule, ScanStatisticsPruningRule, SemiJoinPlacementRule,
 };
 
 /// The engine-facing optimizer seam.
@@ -47,10 +48,12 @@ pub trait Optimizer: Send + Sync {
 }
 
 /// An ordered, extensible collection of rules driven to a fixpoint.
+#[derive(Clone)]
 pub struct OptimizerPipeline {
     rules: Vec<Arc<dyn OptimizerRule>>,
     config: OptimizerConfig,
     statistics: Arc<dyn StatisticsProvider>,
+    aggregate_decompositions: Option<Arc<dyn AggregateDecompositionProvider>>,
 }
 
 impl OptimizerPipeline {
@@ -60,6 +63,7 @@ impl OptimizerPipeline {
             rules,
             config: OptimizerConfig::default(),
             statistics: Arc::new(CatalogStatisticsProvider),
+            aggregate_decompositions: None,
         }
     }
 
@@ -72,6 +76,15 @@ impl OptimizerPipeline {
     /// Installs a statistics source shared by all planning estimates.
     pub fn with_statistics_provider(mut self, provider: Arc<dyn StatisticsProvider>) -> Self {
         self.statistics = provider;
+        self
+    }
+
+    /// Installs aggregate capabilities from the engine's active function catalog.
+    pub fn with_aggregate_decomposition_provider(
+        mut self,
+        provider: Arc<dyn AggregateDecompositionProvider>,
+    ) -> Self {
+        self.aggregate_decompositions = Some(provider);
         self
     }
 
@@ -105,9 +118,11 @@ impl OptimizerPipeline {
             Arc::new(SemiJoinPlacementRule::default()),
             Arc::new(PredicatePushdownRule),
             Arc::new(JoinOnPredicatePushdownRule),
+            Arc::new(OwnerOuterCountPushdownRule),
             Arc::new(ScanFilterPushdownRule),
             Arc::new(ColumnPruningRule),
             Arc::new(JoinOrderRule::default()),
+            Arc::new(InnerAggregatePushdownRule),
         ])
     }
 }
@@ -145,7 +160,10 @@ impl OptimizerPipeline {
         plan: LogicalPlan,
         statistics: Arc<dyn StatisticsProvider>,
     ) -> Result<(LogicalPlan, OptimizationDiagnostics)> {
-        let context = OptimizerContext::with_statistics_provider(self.config.clone(), statistics);
+        let mut context = OptimizerContext::with_statistics_provider(self.config.clone(), statistics);
+        if let Some(provider) = &self.aggregate_decompositions {
+            context = context.with_aggregate_decomposition_provider(Arc::clone(provider));
+        }
         let rules: Vec<_> = self
             .rules
             .iter()

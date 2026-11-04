@@ -66,7 +66,7 @@ pub(in crate::scan::parquet::execute::file) fn log_completed(scan: CompletedScan
                 input_array_bytes_seen = metrics.input_array_bytes,
                 "scan predicate stage completed");
         }
-        tracing::debug!(target: "vein.audit", event = "parquet_column_decode_metrics",
+        tracing::trace!(target: "vein.audit", event = "parquet_column_decode_metrics",
             source_id = %common::logging::LogLocation::from(scan.path), columns = ?scan.reader_metrics.column_metrics(),
             records_decoded = ?scan.reader_metrics.records_read_from_inner(),
             records_reused = ?scan.reader_metrics.records_read_from_cache(),

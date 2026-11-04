@@ -75,6 +75,7 @@ async fn stable_explain_describes_chained_joins_aggregate_sort_and_boundaries() 
                 ascending: false,
                 nulls_first: false,
             }],
+            limit: None,
         },
         key_program: None,
         output_columns: 1,

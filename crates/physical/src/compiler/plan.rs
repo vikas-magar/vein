@@ -1089,7 +1089,7 @@ fn compile_sort_plan(sort_keys: &[LogicalSortKey], schema: &VeinSchema) -> Resul
             None,
         ));
     }
-    Ok(SortPlan { keys })
+    Ok(SortPlan { keys, limit: None })
 }
 
 fn compile_sort_key_program(

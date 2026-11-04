@@ -5,6 +5,7 @@ use super::core::{Core, TaskState, Terminal};
 use crate::pipeline::resumable::WaitCategory;
 use common::time::Instant;
 use common::{Result, VeinError};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::task::Waker;
 
@@ -14,6 +15,8 @@ pub(super) struct Lease<G> {
     pub core: Arc<Core<G>>,
     pub id: usize,
     pub definition: Arc<ExecutablePipeline>,
+    pub worker_slot: usize,
+    pub worker_count: NonZeroUsize,
     pub metrics: Option<Arc<PipelineTaskMetrics>>,
     pub executor: Option<PipelineExecutor>,
     pub token: Option<ResumeToken>,
@@ -35,6 +38,8 @@ impl<G> Core<G> {
             core: Arc::clone(self),
             id,
             definition: Arc::clone(&task.definition),
+            worker_slot: task.worker_slot,
+            worker_count: task.worker_count,
             metrics: task.metrics.clone(),
             executor: task.executor.take(),
             token: task.token.take(),

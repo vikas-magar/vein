@@ -66,4 +66,11 @@ fn catalog_and_scan_service_handles_share_one_typed_footer_cache() {
     assert!(!cache_hit);
     assert_eq!(schema.field(0).name(), "key");
     assert!(Arc::ptr_eq(&catalog_footer, &scan_footer));
+    let first = catalog_service.reader_metadata(&source, &catalog_footer).unwrap();
+    let reused = scan_service.reader_metadata(&source, &scan_footer).unwrap();
+    assert!(Arc::ptr_eq(&first, &reused));
+    let mut revised = source.clone();
+    revised.version.provider_version = Some(Arc::from("revision-2"));
+    let fresh = scan_service.reader_metadata(&revised, &scan_footer).unwrap();
+    assert!(!Arc::ptr_eq(&first, &fresh));
 }

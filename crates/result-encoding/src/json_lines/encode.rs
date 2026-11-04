@@ -14,9 +14,25 @@ use super::FLUSH_BYTES;
 
 #[derive(Default)]
 pub(super) struct EncodingMetrics {
-    pub source_encoders: usize,
-    pub bytes: usize,
+    pub rows: u64,
+    pub batches: u64,
+    pub source_encoders: u64,
+    pub bytes: u64,
+    pub encode_ns: u128,
     pub write_ns: u128,
+    pub flush_ns: u128,
+}
+
+impl EncodingMetrics {
+    pub fn include(&mut self, batch: Self) {
+        self.rows = self.rows.saturating_add(batch.rows);
+        self.batches = self.batches.saturating_add(batch.batches);
+        self.source_encoders = self.source_encoders.saturating_add(batch.source_encoders);
+        self.bytes = self.bytes.saturating_add(batch.bytes);
+        self.encode_ns = self.encode_ns.saturating_add(batch.encode_ns);
+        self.write_ns = self.write_ns.saturating_add(batch.write_ns);
+        self.flush_ns = self.flush_ns.saturating_add(batch.flush_ns);
+    }
 }
 
 pub(super) fn write_view<W: Write>(
@@ -29,6 +45,7 @@ pub(super) fn write_view<W: Write>(
     if view.num_columns() != schema.fields().len() || keys.len() != view.num_columns() {
         return Err(VeinError::internal("JSON result view and schema widths differ"));
     }
+    let started = Instant::now();
     let options = EncoderOptions::default().with_explicit_nulls(true);
     let mut metrics = EncodingMetrics::default();
     let mut encoders: Vec<HashMap<usize, NullableEncoder<'_>>> =
@@ -56,7 +73,11 @@ pub(super) fn write_view<W: Write>(
         if buffer.len() >= FLUSH_BYTES { flush(buffer, output, &mut metrics)?; }
     }
     flush(buffer, output, &mut metrics)?;
-    metrics.source_encoders = encoders.iter().map(HashMap::len).sum();
+    metrics.rows = u64::try_from(view.num_rows()).unwrap_or(u64::MAX);
+    metrics.batches = 1;
+    metrics.source_encoders = u64::try_from(encoders.iter().map(HashMap::len).sum::<usize>())
+        .unwrap_or(u64::MAX);
+    metrics.encode_ns = started.elapsed().as_nanos().saturating_sub(metrics.write_ns);
     Ok(metrics)
 }
 
@@ -66,7 +87,7 @@ fn flush<W: Write>(buffer: &mut Vec<u8>, output: &mut W, metrics: &mut EncodingM
     output.write_all(buffer)
         .map_err(|error| VeinError::internal(format!("write JSON result rows: {error}")))?;
     metrics.write_ns += started.elapsed().as_nanos();
-    metrics.bytes += buffer.len();
+    metrics.bytes = metrics.bytes.saturating_add(u64::try_from(buffer.len()).unwrap_or(u64::MAX));
     buffer.clear();
     Ok(())
 }

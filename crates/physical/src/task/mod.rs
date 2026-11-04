@@ -93,6 +93,7 @@ mod tests {
                 ascending: false,
                 nulls_first: true,
             }],
+            limit: None,
         };
         let schema = Arc::new(VeinSchema::empty());
         let input = Arc::new(PhysicalPlanNode {

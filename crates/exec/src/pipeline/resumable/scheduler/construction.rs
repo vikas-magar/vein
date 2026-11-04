@@ -25,6 +25,7 @@ impl<G> Core<G> {
                 ParallelismCapability::Serial | ParallelismCapability::SerialWithCombine => 1,
                 ParallelismCapability::Independent | ParallelismCapability::CombineLocalState => workers.get(),
             };
+            let worker_count = NonZeroUsize::new(width).expect("pipeline width is non-zero");
             remaining_workers[id] = width;
             for worker_slot in 0..width {
                 let index = tasks.len();
@@ -38,6 +39,7 @@ impl<G> Core<G> {
                 tasks.push(Task {
                     definition: Arc::clone(pipeline),
                     worker_slot,
+                    worker_count,
                     metrics: None,
                     state,
                     executor: None,

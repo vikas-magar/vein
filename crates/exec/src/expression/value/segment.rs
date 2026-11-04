@@ -137,6 +137,9 @@ impl ViewColumnValue {
                 "expression view input segment is outside its row range",
             ));
         }
+        if let Some(array) = view.contiguous_column_slice(self.0.column)? {
+            return Ok(ExpressionSegment::array(array.slice(start, max_len), max_len));
+        }
         let Some((first_array, first_row)) = view.resolve(self.0.column, start)? else {
             let mut len = 1;
             while len < max_len && view.resolve(self.0.column, start + len)?.is_none() {

@@ -31,7 +31,7 @@ impl AggregateSink {
             output.push(batch);
             Ok(())
         })
-        .await?;
+            .await?;
         Ok(output)
     }
 
@@ -45,19 +45,22 @@ impl AggregateSink {
         if !self.distinct_collectors.is_empty() {
             Box::pin(self.finish_distinct_counts(batch_rows)).await?;
         }
-        if self.spill_runs.is_empty() {
-            return self.finish_in_memory_view_with(batch_rows, &mut emit).await;
-        }
-        self.flush_current_run()?;
-        let runs = std::mem::take(&mut self.spill_runs);
-        let context = super::spill_finish::SpillFinishContext {
-            plan: &self.plan,
-            tracker: &self.tracker,
-            registry: &self.registry,
-            schema: &self.spill_schema,
-            batch_rows,
+        let result = if self.spill_runs.is_empty() {
+            self.finish_in_memory_view_with(batch_rows, &mut emit).await
+        } else {
+            self.flush_current_run()?;
+            let runs = std::mem::take(&mut self.spill_runs);
+            let context = super::spill_finish::SpillFinishContext {
+                plan: &self.plan,
+                tracker: &self.tracker,
+                registry: &self.registry,
+                schema: &self.spill_schema,
+                batch_rows,
+            };
+            Self::finish_spill_partition_view(&context, runs, 0, &mut emit).await
         };
-        Self::finish_spill_partition_view(&context, runs, 0, &mut emit).await
+        if self.metrics.enabled { self.metrics.emit(); }
+        result
     }
 
     pub(super) fn ensure_empty_groups(&mut self) -> Result<()> {

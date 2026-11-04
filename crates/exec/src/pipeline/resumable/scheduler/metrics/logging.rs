@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 impl PipelineTaskMetrics {
     pub(in crate::pipeline::resumable) fn log_blocked(&self, stage: usize, category: WaitCategory) {
         let operator = self.stages.get(stage);
-        tracing::info!(target: "vein.audit", event = "resumable_pipeline_blocked",
+        tracing::debug!(target: "vein.audit", event = "resumable_pipeline_blocked",
             query_id = %self.query_id, pipeline_id = self.pipeline_id,
             task_id = %format_args!("{:#x}", self.task_id), worker_slot = self.worker_slot,
             operator_id = operator.map_or(0, |metric| metric.operator_id),
@@ -18,7 +18,7 @@ impl PipelineTaskMetrics {
         let stage = self.active_stage.load(Ordering::Relaxed);
         let active = self.stages.get(stage);
         let query_metrics = self.query.snapshot();
-        tracing::info!(target: "vein.audit", event = "resumable_pipeline_progress",
+        tracing::debug!(target: "vein.audit", event = "resumable_pipeline_progress",
             query_id = %self.query_id, pipeline_id = self.pipeline_id, task_id = %format_args!("{:#x}", self.task_id),
             worker_slot = self.worker_slot, turns = self.turns.load(Ordering::Relaxed), state,
             operator_id = active.map_or(0, |metric| metric.operator_id),

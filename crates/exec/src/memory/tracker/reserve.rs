@@ -25,12 +25,6 @@ impl QueryMemoryTracker {
             ) {
                 Ok(_) => {
                     self.inner.peak.fetch_max(next, Ordering::AcqRel);
-                    if tracing::enabled!(target: "vein.audit", tracing::Level::DEBUG) {
-                        tracing::debug!(target: "vein.audit", event = "memory_reservation_acquired",
-                            resource, reserved_bytes = bytes, memory_used_bytes = next,
-                            memory_peak_bytes = self.inner.peak.load(Ordering::Relaxed),
-                            memory_limit_bytes = self.inner.limit, "memory_reservation_acquired");
-                    }
                     return Ok(MemoryReservation::new(self.clone(), bytes));
                 }
                 Err(actual) => used = actual,

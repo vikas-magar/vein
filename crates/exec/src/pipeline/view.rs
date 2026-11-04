@@ -7,6 +7,9 @@
 //! original arrays instead of building a chain of per-row objects or copying
 //! payload values.
 
+#[path = "view/contiguous/mod.rs"]
+mod contiguous;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

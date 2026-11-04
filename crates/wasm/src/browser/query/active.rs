@@ -39,6 +39,9 @@ impl ActiveQuery {
                 if let Some(packet) = cursor.next_packet()? {
                     self.emitted = true;
                     self.control.record_encoding_ns(packet.encode_ns);
+                    self.control.record_output_materialized_buffer_bytes(
+                        packet.materialization.gathered_output_buffer_bytes,
+                    );
                     return Ok(Some(packet.bytes));
                 }
                 self.packet_cursor = None;

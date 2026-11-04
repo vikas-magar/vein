@@ -46,6 +46,7 @@ async fn sorts_task_output_before_applying_limit() {
                     ascending: false,
                     nulls_first: false,
                 }],
+                limit: None,
             },
             key_program: None,
             output_columns: 1,

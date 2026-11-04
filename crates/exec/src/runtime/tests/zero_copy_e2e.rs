@@ -107,6 +107,7 @@ async fn scan_join_expression_aggregate_sort_preserve_arrays_to_client_sink() {
                     ascending: false,
                     nulls_first: false,
                 }],
+                limit: None,
             },
             key_program: None,
             output_columns: 2,

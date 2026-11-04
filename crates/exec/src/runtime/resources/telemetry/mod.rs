@@ -23,6 +23,7 @@ pub struct QueryExecutionTelemetry {
     other_wait_ns: OperatorCounter,
     encoding_ns: OperatorCounter,
     transport_ns: OperatorCounter,
+    output_materialized_buffer_bytes: OperatorCounter,
     terminal_reported: OnceLock<()>,
     consumer_wait_started: Mutex<Option<Instant>>,
     result_reserved_bytes: AtomicUsize,
@@ -64,6 +65,7 @@ impl QueryExecutionTelemetry {
             other_wait_ns: handle.register_counter("other_wait_ns"),
             encoding_ns: handle.register_counter("result_encoding_ns"),
             transport_ns: handle.register_counter("result_transport_ns"),
+            output_materialized_buffer_bytes: handle.register_counter("output_materialized_buffer_bytes"),
             terminal_reported: OnceLock::new(),
             consumer_wait_started: Mutex::new(None),
             result_reserved_bytes: AtomicUsize::new(0),
@@ -135,6 +137,11 @@ impl QueryExecutionTelemetry {
     /// Adds time spent handing encoded result bytes to the client transport.
     pub fn record_transport(&self, elapsed_ns: u64) {
         self.transport_ns.add(elapsed_ns);
+    }
+    /// Records Arrow buffer footprint gathered at a client result boundary.
+    pub fn record_output_materialized_buffer_bytes(&self, bytes: usize) {
+        self.output_materialized_buffer_bytes
+            .add(u64::try_from(bytes).unwrap_or(u64::MAX));
     }
 
     /// Publishes buffer-owned gauges without logging result payloads.

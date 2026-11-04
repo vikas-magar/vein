@@ -10,10 +10,10 @@ pub(super) fn resolve_candidates(
     let grouping_set_count = sink.grouping_sets.len();
     let candidate_count = prepared.candidate_count;
     let dictionary_fast_path = prepared.dictionary_fast_path;
-    sink.metrics.grouping_probes = sink
-        .metrics
-        .grouping_probes
-        .saturating_add(candidate_count as u64);
+    let metrics_enabled = sink.metrics.enabled;
+    if metrics_enabled {
+        sink.metrics.grouping_probes = sink.metrics.grouping_probes.saturating_add(candidate_count as u64);
+    }
     let hashes = &sink.group_hashes;
     let memory = &mut sink.memory;
     let index = &mut sink.index;
@@ -42,8 +42,8 @@ pub(super) fn resolve_candidates(
     })?;
     let group_memory_before_batch = memory.bytes();
     let mut reservation = crate::memory::batch::BatchReservation::new(memory, "aggregate group state");
-    let resolution_started = Instant::now();
-    let resolution = index.resolve_rows(hashes, batch_group_ids, |candidate, existing_slot| {
+    let resolution_started = metrics_enabled.then(Instant::now);
+    let resolution = index.resolve_rows_with_metrics(hashes, batch_group_ids, metrics_enabled, |candidate, existing_slot| {
         let set_id = if dictionary_fast_path {
             0
         } else {
@@ -59,12 +59,15 @@ pub(super) fn resolve_candidates(
         };
         match existing_slot {
             Some(slot) => {
-                metrics.full_hash_matches = metrics.full_hash_matches.saturating_add(1);
+                if metrics_enabled {
+                    metrics.full_hash_matches = metrics.full_hash_matches.saturating_add(1);
+                }
                 let (existing_set_id, keys_match) = if slot < groups_store.len() {
                     let group = &groups_store[slot];
                     let keys_match = grouping_set.iter().all(|&column| {
-                        metrics.group_key_comparisons =
-                            metrics.group_key_comparisons.saturating_add(1);
+                        if metrics_enabled {
+                            metrics.group_key_comparisons = metrics.group_key_comparisons.saturating_add(1);
+                        }
                         let column = column as usize;
                         let location = group
                             .key_location
@@ -82,8 +85,9 @@ pub(super) fn resolve_candidates(
                     let leader = new_groups[slot - groups_store.len()];
                     let leader_set_id = leader % grouping_set_count;
                     let keys_match = if let Some(dictionary_id) = dictionary_id {
-                        metrics.group_key_comparisons =
-                            metrics.group_key_comparisons.saturating_add(1);
+                        if metrics_enabled {
+                            metrics.group_key_comparisons = metrics.group_key_comparisons.saturating_add(1);
+                        }
                         let leader_dictionary_id = dictionary_ids[leader];
                         leader_set_id == set_id
                             && key_columns[0]
@@ -98,8 +102,9 @@ pub(super) fn resolve_candidates(
                         };
                         leader_set_id == set_id
                             && grouping_set.iter().all(|&column| {
-                            metrics.group_key_comparisons =
-                                metrics.group_key_comparisons.saturating_add(1);
+                            if metrics_enabled {
+                                metrics.group_key_comparisons = metrics.group_key_comparisons.saturating_add(1);
+                            }
                             let column = column as usize;
                             let key_column = key_columns[column]
                                 .as_ref()
@@ -113,16 +118,21 @@ pub(super) fn resolve_candidates(
                     return Ok(ProbeResolution::Retry);
                 }
                 if keys_match {
-                    metrics.group_index_hits = metrics.group_index_hits.saturating_add(1);
+                    if metrics_enabled {
+                        metrics.group_index_hits = metrics.group_index_hits.saturating_add(1);
+                    }
                     Ok(ProbeResolution::Match(slot))
                 } else {
-                    metrics.group_collision_retries =
-                        metrics.group_collision_retries.saturating_add(1);
+                    if metrics_enabled {
+                        metrics.group_collision_retries = metrics.group_collision_retries.saturating_add(1);
+                    }
                     Ok(ProbeResolution::Retry)
                 }
             }
             None => {
-                metrics.group_index_misses = metrics.group_index_misses.saturating_add(1);
+                if metrics_enabled {
+                    metrics.group_index_misses = metrics.group_index_misses.saturating_add(1);
+                }
                 let slot = groups_store.len() + new_groups.len();
                 let key_location_bytes = size_of::<Option<GroupKeyLocation>>()
                     .checked_mul(groups)
@@ -161,26 +171,15 @@ pub(super) fn resolve_candidates(
             return Err(error);
         }
     };
-    metrics.group_index_candidate_checks = metrics
-        .group_index_candidate_checks
-        .saturating_add(index_metrics.candidate_checks);
-    metrics.group_index_reserve_ns = metrics
-        .group_index_reserve_ns
-        .saturating_add(index_metrics.reserve_ns);
-    metrics.group_index_capacity_growth_events = metrics
-        .group_index_capacity_growth_events
-        .saturating_add(index_metrics.capacity_growth_events);
-    metrics.group_index_entries_at_capacity_growth = metrics
-        .group_index_entries_at_capacity_growth
-        .saturating_add(index_metrics.entries_at_capacity_growth);
-    metrics.group_index_capacity = metrics
-        .group_index_capacity
-        .max(index_metrics.capacity as u64);
-    metrics.group_index_entries_ns = metrics
-        .group_index_entries_ns
-        .saturating_add(index_metrics.entries_ns);
-    metrics.group_resolution_ns = metrics
-        .group_resolution_ns
-        .saturating_add(resolution_started.elapsed().as_nanos() as u64);
+    if metrics_enabled {
+        metrics.group_index_candidate_checks = metrics.group_index_candidate_checks.saturating_add(index_metrics.candidate_checks);
+        metrics.group_index_reserve_ns = metrics.group_index_reserve_ns.saturating_add(index_metrics.reserve_ns);
+        metrics.group_index_capacity_growth_events = metrics.group_index_capacity_growth_events.saturating_add(index_metrics.capacity_growth_events);
+        metrics.group_index_entries_at_capacity_growth = metrics.group_index_entries_at_capacity_growth.saturating_add(index_metrics.entries_at_capacity_growth);
+        metrics.group_index_capacity = metrics.group_index_capacity.max(index_metrics.capacity as u64);
+        metrics.group_index_entries_ns = metrics.group_index_entries_ns.saturating_add(index_metrics.entries_ns);
+        metrics.group_resolution_ns = metrics.group_resolution_ns.saturating_add(
+            resolution_started.expect("enabled metrics start a group resolution timer").elapsed().as_nanos() as u64);
+    }
     Ok(group_memory_before_batch)
 }

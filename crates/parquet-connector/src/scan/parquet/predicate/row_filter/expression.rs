@@ -15,7 +15,7 @@ use parquet::arrow::arrow_reader::{ArrowPredicate, ArrowPredicateFn};
 use parquet::schema::types::SchemaDescriptor;
 use types::ResolvedColumnRef;
 
-use exec::expression::eval::{ExpressionEvaluator, ExpressionKernelProvider};
+use exec::expression::eval::{PreparedExpressionEvaluator, ExpressionKernelProvider};
 use functions::FunctionRegistry;
 
 use super::super::super::metrics::ScanPredicateMetrics;
@@ -52,7 +52,7 @@ pub(super) fn expression_predicate(
         record_source_rows,
     } = request;
     let (mask, positions) = predicate_projection(arrow_schema, parquet_schema, fields, path)?;
-    let expression = stage.predicate.clone();
+    let evaluator = PreparedExpressionEvaluator::new(stage.predicate.clone(), expression_kernels, registry);
     let first_filter = Arc::new(AtomicBool::new(record_source_rows));
     let record_first_filter = Arc::clone(&first_filter);
     Ok(Box::new(
@@ -72,10 +72,8 @@ pub(super) fn expression_predicate(
                 .and_then(|view| view.project(&positions))
                 .map_err(as_arrow_error)?;
             let view = Arc::new(view);
-            let evaluator =
-                ExpressionEvaluator::new(expression_kernels.as_ref(), registry.as_ref());
             let predicate = evaluator
-                .evaluate_boolean(&expression, &view)
+                .evaluate_boolean(&view)
                 .map_err(as_arrow_error)?;
             if let Some(started) = started {
                 let rows_kept = (0..predicate.len())

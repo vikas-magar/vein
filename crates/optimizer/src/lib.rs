@@ -37,6 +37,7 @@ pub use rules::{
     join_transitivity::JoinPredicateTransitivityRule,
     join_on_pushdown::JoinOnPredicatePushdownRule, predicate_pushdown::PredicatePushdownRule,
     scalar_aggregate_decorrelation::ScalarAggregateDecorrelationRule,
+    partial_aggregate_pushdown::{InnerAggregatePushdownRule, OwnerOuterCountPushdownRule},
     scan_filter_pushdown::ScanFilterPushdownRule,
     scan_statistics_pruning::ScanStatisticsPruningRule,
 };

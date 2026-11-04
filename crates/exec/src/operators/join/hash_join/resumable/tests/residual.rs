@@ -18,7 +18,7 @@ impl BatchProcessor for BuildValueBelow {
     }
 }
 
-fn residual(threshold: i64) -> (JoinResidualPlan, Arc<dyn BatchProcessor>) {
+pub(super) fn residual(threshold: i64) -> (JoinResidualPlan, Arc<dyn BatchProcessor>) {
     (
         JoinResidualPlan {
             input_columns: vec![JoinOutput::Build(1)],

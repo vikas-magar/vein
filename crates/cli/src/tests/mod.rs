@@ -1,4 +1,4 @@
-use super::{QUERY_USAGE, query_argument};
+use super::query_config::{QUERY_USAGE, query_argument};
 use common::VeinError;
 
 #[test]

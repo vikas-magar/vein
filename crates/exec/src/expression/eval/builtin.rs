@@ -16,9 +16,9 @@ use super::{binary, unary};
 pub(super) fn builtin_kernels() -> Vec<Arc<dyn ExpressionKernel>> {
     use ExpressionNodeKind::*;
     vec![
-        Arc::new(ExpressionKernelFn::new(Column, evaluate_column)),
-        Arc::new(ExpressionKernelFn::new(Literal, evaluate_literal)),
-        Arc::new(ExpressionKernelFn::new(Binary, binary::evaluate_binary)),
+        Arc::new(ExpressionKernelFn::new(Column, evaluate_column).with_scan_preparation()),
+        Arc::new(ExpressionKernelFn::new(Literal, evaluate_literal).with_constant_preparation(prepare_literal).with_scan_preparation()),
+        Arc::new(ExpressionKernelFn::new(Binary, binary::evaluate_binary).with_scan_preparation()),
         Arc::new(ExpressionKernelFn::new(Cast, evaluate_cast)),
         Arc::new(ExpressionKernelFn::new(Unary, unary::evaluate_unary)),
         Arc::new(ExpressionKernelFn::new(InList, complex::evaluate_in_list)),
@@ -51,6 +51,10 @@ fn evaluate_literal(
     expression: &PhysicalExpr,
     _context: &dyn ExpressionEvaluationContext,
 ) -> Result<ExpressionValue> {
+    prepare_literal(expression)
+}
+
+fn prepare_literal(expression: &PhysicalExpr) -> Result<ExpressionValue> {
     let ExprKind::Literal(value) = &expression.kind else {
         return Err(VeinError::internal("literal kernel received another expression kind"));
     };

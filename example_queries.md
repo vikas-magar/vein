@@ -194,6 +194,7 @@ FROM lineitem
     count(*) AS count_order
    GROUP BY l_returnflag, l_linestatus
 |> ORDER l_returnflag, l_linestatus
+|> LIMIT 20
 "
 ```
 
@@ -210,6 +211,7 @@ FROM part AS p
 |> WHERE ps_supplycost = (FROM partsupp |> WHERE ps_partkey = p.p_partkey |> AGGREGATE min(ps_supplycost))
 |> SELECT s_acctbal, s_name, n_name, p_partkey, p_mfgr, s_address, s_phone, s_comment
 |> ORDER s_acctbal DESC, n_name, s_name, p_partkey
+|> LIMIT 20
 "
 ```
 
@@ -224,6 +226,7 @@ FROM customer
 |> AGGREGATE sum(l_extendedprice * (1 - l_discount)) AS revenue
    GROUP BY l_orderkey, o_orderdate, o_shippriority
 |> ORDER revenue DESC, o_orderdate
+|> LIMIT 20
 "
 ```
 
@@ -236,6 +239,7 @@ FROM orders
    AND EXISTS (FROM lineitem |> WHERE l_orderkey = orders.o_orderkey AND l_commitdate < l_receiptdate)
 |> AGGREGATE count(*) AS order_count GROUP BY o_orderpriority
 |> ORDER o_orderpriority
+|> LIMIT 20
 "
 ```
 
@@ -252,6 +256,7 @@ FROM customer
 |> WHERE r_name = 'ASIA' AND o_orderdate >= DATE '1994-01-01' AND o_orderdate < DATE '1995-01-01'
 |> AGGREGATE sum(l_extendedprice * (1 - l_discount)) AS revenue GROUP BY n_name
 |> ORDER revenue DESC
+|> LIMIT 20
 "
 ```
 
@@ -263,6 +268,7 @@ FROM lineitem
 |> WHERE l_shipdate >= DATE '1994-01-01' AND l_shipdate < DATE '1995-01-01'
    AND l_discount BETWEEN 0.05 AND 0.07 AND l_quantity < 24
 |> AGGREGATE sum(l_extendedprice * l_discount) AS revenue
+|> LIMIT 20
 "
 ```
 
@@ -284,6 +290,7 @@ FROM supplier
 |> AGGREGATE sum(l_extendedprice * (1 - l_discount)) AS revenue
    GROUP BY supp_country, shipping_year
 |> ORDER supp_country, shipping_year
+|> LIMIT 20
 "
 ```
 
@@ -306,6 +313,7 @@ FROM part
    THEN l_extendedprice * (1 - l_discount) ELSE 0 END) /
    sum(l_extendedprice * (1 - l_discount)) AS market_share GROUP BY order_year
 |> ORDER order_year
+|> LIMIT 20
 "
 ```
 
@@ -324,6 +332,7 @@ FROM lineitem
    l_extendedprice * (1 - l_discount) - ps_supplycost * l_quantity AS amount
 |> AGGREGATE sum(amount) AS sum_profit GROUP BY n_name, order_year
 |> ORDER n_name, order_year DESC
+|> LIMIT 20
 "
 ```
 
@@ -340,6 +349,7 @@ FROM customer
 |> AGGREGATE sum(l_extendedprice * (1 - l_discount)) AS revenue
    GROUP BY c_custkey, c_name, c_acctbal, c_phone, n_name, c_address, c_comment
 |> ORDER revenue DESC
+|> LIMIT 20
 "
 ```
 
@@ -357,6 +367,7 @@ FROM partsupp
    |> JOIN nation ON s_nationkey = n_nationkey |> WHERE n_name = 'GERMANY'
    |> AGGREGATE sum(ps_supplycost * ps_availqty) * 0.0001)
 |> ORDER total_value DESC
+|> LIMIT 20
 "
 ```
 
@@ -386,6 +397,7 @@ FROM customer
 |> AGGREGATE count(o_orderkey) AS c_count GROUP BY c_custkey
 |> AGGREGATE count(*) AS custdist GROUP BY c_count
 |> ORDER custdist DESC, c_count DESC
+|> LIMIT 20
 "
 ```
 
@@ -432,6 +444,7 @@ FROM partsupp
 |> AGGREGATE count(DISTINCT ps_suppkey) AS supplier_count
    GROUP BY p_brand, p_type, p_size
 |> ORDER supplier_count DESC, p_brand, p_type, p_size
+|> LIMIT 20
 "
 ```
 
@@ -460,6 +473,7 @@ FROM customer
 |> AGGREGATE sum(l_quantity) AS total_qty GROUP BY c_name, c_custkey,
    o_orderkey, o_orderdate, o_totalprice
 |> ORDER o_totalprice DESC, o_orderdate
+|> LIMIT 20
 "
 ```
 
@@ -495,6 +509,7 @@ FROM supplier
          |> AGGREGATE sum(l_quantity) * 0.5) |> SELECT ps_suppkey)
 |> SELECT s_name, s_address
 |> ORDER s_name
+|> LIMIT 20
 "
 ```
 
@@ -514,6 +529,7 @@ FROM supplier
       AND l3.l_suppkey <> l1.l_suppkey AND l3.l_receiptdate > l3.l_commitdate)
 |> AGGREGATE count(*) AS numwait GROUP BY s_name
 |> ORDER numwait DESC, s_name
+|> LIMIT 20
 "
 ```
 

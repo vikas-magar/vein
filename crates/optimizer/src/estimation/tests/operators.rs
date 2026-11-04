@@ -14,16 +14,16 @@ fn grouping_ndv_is_bounded_by_rows_and_includes_a_null_group() {
 }
 
 #[test]
-fn grouping_sets_sum_cardinalities_and_missing_ndv_uses_a_model_upper_bound() {
+fn grouping_sets_sum_cardinalities_and_missing_ndv_stays_unknown() {
     let plan = scan(1, Some(100), Some(10), Some(0));
     let key = LogicalExpr::Column(plan.schema().fields[0].clone());
     assert_eq!(rows(&aggregate(plan, vec![vec![key], vec![]])), Some(11.0));
     let plan = scan(1, Some(100), None, Some(0));
     let key = LogicalExpr::Column(plan.schema().fields[0].clone());
     let estimate = root(&aggregate(plan, vec![vec![key]])).rows;
-    assert_eq!(estimate.value(), Some(100.0));
-    assert_eq!(estimate.source, EstimateSource::Aggregate);
-    assert_eq!(estimate.confidence, EstimateConfidence::Model);
+    assert_eq!(estimate.value(), None);
+    assert_eq!(estimate.source, EstimateSource::MissingColumnStatistics);
+    assert_eq!(estimate.confidence, EstimateConfidence::Unknown);
 }
 
 #[test]

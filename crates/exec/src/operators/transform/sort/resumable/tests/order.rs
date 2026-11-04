@@ -57,6 +57,7 @@ fn sort_orders_multiple_keys_and_null_extended_rows() {
             SortKey { column: 0, ascending: true, nulls_first: false },
             SortKey { column: 1, ascending: false, nulls_first: false },
         ],
+        limit: None,
     };
     let first = crate::pipeline::test_support::selected_view(
         vec![Arc::clone(&first_key), Arc::clone(&first_tie)],

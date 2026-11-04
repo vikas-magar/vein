@@ -20,13 +20,22 @@ pub struct JsonLinesWriter<W: Write> {
     input_schema: Option<SchemaRef>,
     keys: Vec<Vec<u8>>,
     buffer: Vec<u8>,
+    metrics: encode::EncodingMetrics,
+    summary_emitted: bool,
 }
 
 impl<W: Write> JsonLinesWriter<W> {
     /// Creates a writer. Call [`begin_result`](Self::begin_result) to preserve
     /// the schema even when the result contains no batches.
     pub fn new(output: W) -> Self {
-        Self { output, input_schema: None, keys: Vec::new(), buffer: Vec::new() }
+        Self {
+            output,
+            input_schema: None,
+            keys: Vec::new(),
+            buffer: Vec::new(),
+            metrics: encode::EncodingMetrics::default(),
+            summary_emitted: false,
+        }
     }
 
     /// Emits the schema header before rows, including for an empty result.
@@ -40,22 +49,29 @@ impl<W: Write> JsonLinesWriter<W> {
         let schema = view.schema()
             .ok_or_else(|| VeinError::internal("result view is missing its schema"))?;
         self.ensure_schema(schema)?;
-        let started = Instant::now();
         let metrics = encode::write_view(view, schema, &self.keys, &mut self.buffer, &mut self.output)?;
-        tracing::debug!(target: "vein.output", event = "result_json_encoded",
-            rows = view.num_rows(), columns = view.num_columns(),
-            source_encoders = metrics.source_encoders, gathered_payload_bytes = 0,
-            encoded_bytes = metrics.bytes,
-            encode_us = (started.elapsed().as_nanos().saturating_sub(metrics.write_ns) / 1_000) as u64,
-            output_write_us = (metrics.write_ns / 1_000) as u64,
-            "serialized retained source values with cached Arrow encoders");
+        self.metrics.include(metrics);
         Ok(())
     }
 
     /// Flushes any buffered output and the underlying writer.
     pub fn finish(&mut self) -> Result<()> {
+        let started = Instant::now();
         self.output.flush()
-            .map_err(|error| VeinError::internal(format!("flush JSON result output: {error}")))
+            .map_err(|error| VeinError::internal(format!("flush JSON result output: {error}")))?;
+        self.metrics.flush_ns = self.metrics.flush_ns.saturating_add(started.elapsed().as_nanos());
+        if !self.summary_emitted {
+            tracing::info!(target: "vein.output", event = "json_lines_output_summary",
+                rows = self.metrics.rows, batches = self.metrics.batches,
+                row_bytes = self.metrics.bytes, source_encoders = self.metrics.source_encoders,
+                encode_us = micros(self.metrics.encode_ns),
+                output_write_us = micros(self.metrics.write_ns),
+                output_flush_us = micros(self.metrics.flush_ns),
+                timing_scope = "row_encoding_and_sink_writes_excluding_schema_header",
+                "JSON Lines output summary");
+            self.summary_emitted = true;
+        }
+        Ok(())
     }
 
     fn ensure_schema(&mut self, input: &SchemaRef) -> Result<()> {
@@ -82,4 +98,8 @@ impl<W: Write> JsonLinesWriter<W> {
         self.input_schema = Some(Arc::clone(input));
         Ok(())
     }
+}
+
+fn micros(nanoseconds: u128) -> u64 {
+    u64::try_from(nanoseconds / 1_000).unwrap_or(u64::MAX)
 }
