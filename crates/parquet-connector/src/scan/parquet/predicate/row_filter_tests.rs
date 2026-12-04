@@ -95,7 +95,12 @@ fn compiled_scan_predicate_runs_as_narrow_parquet_filter_and_preserves_nulls() {
             },
         },
     };
-    let pushdown = ScanPredicate { predicate_count: 1, stages: vec![stage], statistics: vec![] };
+    let pushdown = ScanPredicate {
+        predicate_count: 1,
+        estimated_pass_fraction: None,
+        stages: vec![stage],
+        statistics: vec![],
+    };
     let metrics = Arc::new(ScanPredicateMetrics::default());
     let expression_kernels: Arc<dyn ExpressionKernelProvider> =
         Arc::new(ExpressionKernelRegistry::with_builtins());

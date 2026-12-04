@@ -448,7 +448,8 @@ impl PipelineCompiler {
                     let estimate = StatisticsSelectivity
                         .estimate(predicate, &statistics)
                         .true_fraction
-                        .value();
+                        ;
+                    let estimate = scan_strategy_pass_fraction(estimate);
                     tracing::debug!(
                         target: "vein.optimizer",
                         event = "scan_filter_selectivity_estimate",
@@ -645,6 +646,9 @@ impl PipelineCompiler {
             flatten_conjuncts(filter, &mut conjuncts);
         }
 
+        let estimated_pass_fraction = super::scan_stages::combine_predicates(&conjuncts)
+            .and_then(|predicate| estimate(&predicate))
+            .filter(|fraction| fraction.is_finite() && (0.0..=1.0).contains(fraction));
         let stage_filters = super::scan_stages::group_predicates(&conjuncts, estimate);
 
         let mut stages = Vec::with_capacity(stage_filters.len());
@@ -703,6 +707,7 @@ impl PipelineCompiler {
         );
         Ok(Some(Arc::new(ScanPredicate {
             predicate_count: conjuncts.len(),
+            estimated_pass_fraction,
             stages,
             statistics: conjuncts.iter().map(Self::statistics_predicate).collect(),
         })))
@@ -1244,6 +1249,18 @@ fn aggregate_argument(agg: &LogicalExpr) -> Result<(&str, &LogicalExpr, bool)> {
         ));
     };
     Ok((name, argument, *distinct))
+}
+
+/// Accepts statistics-backed model estimates for cost decisions only. These
+/// estimates never prove predicate truth or remove rows; unknown estimates stay
+/// on the conservative reader path.
+fn scan_strategy_pass_fraction(estimate: optimizer::estimation::Estimate) -> Option<f64> {
+    use optimizer::estimation::EstimateConfidence;
+
+    (estimate.confidence >= EstimateConfidence::Model)
+        .then_some(estimate.value())
+        .flatten()
+        .filter(|fraction| fraction.is_finite() && (0.0..=1.0).contains(fraction))
 }
 
 /// Uses a catalog NDV only when it describes the unfiltered single-key input

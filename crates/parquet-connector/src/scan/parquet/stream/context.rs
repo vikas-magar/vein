@@ -6,6 +6,7 @@ use common::statistics::RuntimeStatisticsStore;
 
 use crate::scan::parquet::metrics::ScanPredicateMetrics;
 use crate::scan::parquet::reader::IoStats;
+use crate::scan::parquet::predicate::EagerPredicatePipeline;
 
 pub(in crate::scan::parquet) struct ScanStreamContext<'a> {
     pub(in crate::scan::parquet) path: &'a str,
@@ -17,6 +18,7 @@ pub(in crate::scan::parquet) struct ScanStreamContext<'a> {
     pub(in crate::scan::parquet) io: &'a IoStats,
     pub(in crate::scan::parquet) detailed_metrics_enabled: bool,
     pub(in crate::scan::parquet) has_row_filter: bool,
+    pub(in crate::scan::parquet) eager_predicates: Option<&'a EagerPredicatePipeline>,
     pub(in crate::scan::parquet) predicate_metrics: &'a ScanPredicateMetrics,
     pub(in crate::scan::parquet) statistics_scan: Option<&'a RuntimeStatisticsScan>,
     pub(in crate::scan::parquet) runtime_statistics: &'a RuntimeStatisticsStore,

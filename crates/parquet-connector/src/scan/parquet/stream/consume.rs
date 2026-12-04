@@ -80,6 +80,10 @@ fn consume_batch(
     context: &mut ScanStreamContext<'_>,
 ) -> Result<Option<exec::pipeline::DataChunkView>> {
     let view = from_record_batch(batch)?;
+    let view = match context.eager_predicates {
+        Some(predicates) => predicates.apply(view)?,
+        None => view,
+    };
     if metrics.batches == 0 {
         metrics.first_batch_us = context.scan_started.elapsed().as_micros() as u64;
     }

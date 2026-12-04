@@ -8,6 +8,10 @@ use super::*;
 pub struct ScanPredicate {
     /// Number of logical conjuncts in the source predicate.
     pub predicate_count: usize,
+    /// Trusted planning estimate of the fraction passing all predicates.
+    /// Missing or low-confidence estimates leave reader strategy selection conservative.
+    #[serde(default)]
+    pub estimated_pass_fraction: Option<f64>,
     /// Ordered predicate stages. Each stage only reads its own required columns.
     pub stages: Vec<ScanPredicateStage>,
     /// Format-neutral necessary conditions for skipping data units from exact
