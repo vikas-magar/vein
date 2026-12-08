@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "region": "ap-south-2",
+  "location": "s3://vein-tpch-public-anvi-20261206/tpch",
+  "tables": {
+    "customer": {
+      "files": [
+        {
+          "path": "customer/customer.1.parquet",
+          "size_bytes": 4464602,
+          "etag": "\"be3f46843acd1107ce5ce57943074f0a\""
+        },
+        {
+          "path": "customer/customer.2.parquet",
+          "size_bytes": 4464623,
+          "etag": "\"0745ffb51868c3e29dc356d24643ca13\""
+        },
+        {
+          "path": "customer/customer.3.parquet",
+          "size_bytes": 4468057,
+          "etag": "\"f8372b795d8254d407803a3076e25a61\""
+        },
+        {
+          "path": "customer/customer.4.parquet",
+          "size_bytes": 4464704,
+          "etag": "\"2c64c167aea5cafc58fc7189ce54403e\""
+        },
+        {
+          "path": "customer/customer.5.parquet",
+          "size_bytes": 4464578,
+          "etag": "\"7a807c8c7caf5af86a69e8ed76600c39\""
+        }
+      ]
+    },
+    "lineitem": {
+      "files": [
+        {
+          "path": "lineitem/lineitem.1.parquet",
+          "size_bytes": 75393704,
+          "etag": "\"3823de05930762eab2f33fbd874209fd-9\""
+        },
+        {
+          "path": "lineitem/lineitem.2.parquet",
+          "size_bytes": 75320487,
+          "etag": "\"6adcffe801792da4daebc601464e5ac2-9\""
+        },
+        {
+          "path": "lineitem/lineitem.3.parquet",
+          "size_bytes": 75331489,
+          "etag": "\"47107c3af3f1754126d62aa104fb7000-9\""
+        },
+        {
+          "path": "lineitem/lineitem.4.parquet",
+          "size_bytes": 75296399,
+          "etag": "\"315ca3c9773b3e096a572ec7d0fa782b-9\""
+        },
+        {
+          "path": "lineitem/lineitem.5.parquet",
+          "size_bytes": 75396796,
+          "etag": "\"6381c8a7ff3a9345da4290091e28415d-9\""
+        }
+      ]
+    },
+    "nation": {
+      "files": [
+        {
+          "path": "nation/nation.1.parquet",
+          "size_bytes": 2670,
+          "etag": "\"e3b99a91c8f66e9182101e67b9ac79aa\""
+        }
+      ]
+    },
+    "orders": {
+      "files": [
+        {
+          "path": "orders/orders.1.parquet",
+          "size_bytes": 20669802,
+          "etag": "\"05cd11720266a1aa58318bb7a489c3d8-3\""
+        },
+        {
+          "path": "orders/orders.2.parquet",
+          "size_bytes": 20670897,
+          "etag": "\"f68eef5615fbad0d35e56fc0b4ca44f2-3\""
+        },
+        {
+          "path": "orders/orders.3.parquet",
+          "size_bytes": 20664103,
+          "etag": "\"ab7c94fc5e6d9456f5227016c69d0fb4-3\""
+        },
+        {
+          "path": "orders/orders.4.parquet",
+          "size_bytes": 20672190,
+          "etag": "\"74ec80e6dc56a4620d2149d7d1b282b9-3\""
+        },
+        {
+          "path": "orders/orders.5.parquet",
+          "size_bytes": 20666294,
+          "etag": "\"4a52770a8714085c4771942d9a5fa0fb-3\""
+        }
+      ]
+    },
+    "part": {
+      "files": [
+        {
+          "path": "part/part.1.parquet",
+          "size_bytes": 2235326,
+          "etag": "\"0e712f67aab5c98941683a92e02e5439\""
+        },
+        {
+          "path": "part/part.2.parquet",
+          "size_bytes": 2234271,
+          "etag": "\"a08a2de591f057c7769612f9894b95a8\""
+        },
+        {
+          "path": "part/part.3.parquet",
+          "size_bytes": 2236626,
+          "etag": "\"6ee219e64c1f94720ae8fada458aba4b\""
+        },
+        {
+          "path": "part/part.4.parquet",
+          "size_bytes": 2240215,
+          "etag": "\"b002118be90c477345aae8a71aba7b75\""
+        },
+        {
+          "path": "part/part.5.parquet",
+          "size_bytes": 2235214,
+          "etag": "\"fc5dfb70b4a0387994d6f0a2c8e86f01\""
+        }
+      ]
+    },
+    "partsupp": {
+      "files": [
+        {
+          "path": "partsupp/partsupp.1.parquet",
+          "size_bytes": 14443003,
+          "etag": "\"ab6a2cd5b2ff0ecb71ecb984cf3bf49e-2\""
+        },
+        {
+          "path": "partsupp/partsupp.2.parquet",
+          "size_bytes": 14451690,
+          "etag": "\"347d87d98b2139225e6fe387036c7c6a-2\""
+        },
+        {
+          "path": "partsupp/partsupp.3.parquet",
+          "size_bytes": 14452150,
+          "etag": "\"6376cfb904a4753ac9747aba48d1b69c-2\""
+        },
+        {
+          "path": "partsupp/partsupp.4.parquet",
+          "size_bytes": 14437062,
+          "etag": "\"dd427092657d36588a61678199c485c4-2\""
+        },
+        {
+          "path": "partsupp/partsupp.5.parquet",
+          "size_bytes": 14445596,
+          "etag": "\"bd75170d7c0eb37467b2bf9a042f0567-2\""
+        }
+      ]
+    },
+    "region": {
+      "files": [
+        {
+          "path": "region/region.1.parquet",
+          "size_bytes": 1227,
+          "etag": "\"5c2ce51411a7699f36771475088666de\""
+        }
+      ]
+    },
+    "supplier": {
+      "files": [
+        {
+          "path": "supplier/supplier.1.parquet",
+          "size_bytes": 285953,
+          "etag": "\"4369356f07498cb649aea224197b6fa6\""
+        },
+        {
+          "path": "supplier/supplier.2.parquet",
+          "size_bytes": 284949,
+          "etag": "\"8afee5b32aafe0b79e75fe7bbe62ce6d\""
+        },
+        {
+          "path": "supplier/supplier.3.parquet",
+          "size_bytes": 285604,
+          "etag": "\"0c0b297f1951fde494fdbb61aa196304\""
+        },
+        {
+          "path": "supplier/supplier.4.parquet",
+          "size_bytes": 282728,
+          "etag": "\"10c8b5d22c29b3c7ee83e2415e919fbc\""
+        },
+        {
+          "path": "supplier/supplier.5.parquet",
+          "size_bytes": 284829,
+          "etag": "\"231a65751ca48d034be5bba462ddd294\""
+        }
+      ]
+    }
+  }
+}

@@ -89,6 +89,7 @@ something with no IDE equivalent.
 - use run configurations only Test, Check, Build, Query
 - Only write at max 200 like of code in a file.
 - always check for duplicate and avoid code duplication. write reusable code.
+- Never use `.unwrap()` anywhere in Vein code or tests. Propagate `Result` with `?` where appropriate, handle `Option` and `Result` explicitly with `match` or `if let`, and use `expect()` only for intentional panic paths with a useful message.
 - Cite locations as `path:line` so they are clickable.
 - Explain design decisions (especially dependency or type changes) before making them.
 

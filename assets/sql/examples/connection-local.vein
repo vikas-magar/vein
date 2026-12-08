@@ -1,0 +1,49 @@
+-- Native CLI examples for managed local file connections.
+-- Replace the file:/// paths below with absolute paths on your machine.
+-- On Windows, use a file URI such as file:///C:/data/parquet-root.
+-- A file connection needs no provider options; format can be set per query.
+
+CREATE CONNECTION local_data TO 'file:///absolute/path/to/parquet-root';
+SHOW CONNECTIONS;
+
+-- Inspect the schema under a directory prefix.
+DESCRIBE @local_data('events/');
+
+-- Scan all Parquet files below the prefix.
+FROM @local_data('events/') WITH (format = 'parquet')
+|> SELECT *
+|> LIMIT 5;
+
+-- List visible Parquet objects below the same prefix.
+FROM files(@local_data('events/'))
+|> SELECT path, size_bytes
+|> LIMIT 10;
+
+-- Scan one object relative to the connection root.
+-- Change the filename to an existing Parquet object under the root.
+FROM @local_data('events/part-00000.parquet') WITH (format = 'parquet')
+|> SELECT *
+|> LIMIT 5;
+
+-- A session can manage more than one local connection.
+CREATE CONNECTION local_archive TO 'file:///absolute/path/to/archive-root';
+SHOW CONNECTIONS;
+
+-- Query two registered sources together.
+FROM @local_data('events/') AS primary_events
+|> JOIN @local_archive('events/') AS archive_events
+    ON primary_events.id = archive_events.id
+|> SELECT primary_events.id
+|> ORDER primary_events.id
+|> LIMIT 5;
+
+-- OR REPLACE switches an existing managed connection to another root.
+CREATE OR REPLACE CONNECTION local_archive
+TO 'file:///absolute/path/to/new-archive-root';
+DESCRIBE @local_archive('events/');
+FROM @local_archive('events/')
+|> SELECT *
+|> LIMIT 5;
+
+DROP CONNECTION local_archive;
+DROP CONNECTION local_data;
