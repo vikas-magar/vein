@@ -54,7 +54,7 @@ impl MemoryFeedBuilder {
     pub(in crate::runtime::tests) fn with_nullable_values(values: Vec<Option<i64>>) -> Self {
         Self {
             inner: crate::factory::DefaultExecutorBuilder::new(Arc::new(
-                functions::FunctionRegistry::new(),
+                functions::FunctionRegistry::with_builtins(),
             )),
             values,
         }
@@ -62,6 +62,13 @@ impl MemoryFeedBuilder {
 }
 
 impl ExecutorBuilder for MemoryFeedBuilder {
+    fn build_batch_processor(
+        &self,
+        program: &Arc<ExpressionProgram>,
+    ) -> Result<Box<dyn crate::pipeline::resumable::BatchProcessor>> {
+        self.inner.build_batch_processor(program)
+    }
+
     fn build_source(
         &self,
         source: &DataSource,
@@ -86,23 +93,21 @@ impl ExecutorBuilder for MemoryFeedBuilder {
         Ok(Box::new(MemorySource::new(view)))
     }
 
-    fn build_expression_executor(
-        &self,
-        program: &Arc<ExpressionProgram>,
-        next: Box<dyn PipelineNode>,
-    ) -> Result<Box<dyn Transform>> {
-        self.inner.build_expression_executor(program, next)
-    }
-
-    fn build_sink(&self, sink: &DataSink) -> Result<Box<dyn Sink>> {
-        self.inner.build_sink(sink)
-    }
-
-    fn build_streaming_sink(
+    fn build_resumable_sink(
         &self,
         sink: &DataSink,
-        output: flume::Sender<DataChunkView>,
-    ) -> Result<Box<dyn Sink>> {
-        self.inner.build_streaming_sink(sink, output)
+    ) -> Result<Box<dyn crate::operators::sink::ResumableSinkKernel>> {
+        self.inner.build_resumable_sink(sink)
+    }
+
+    fn prepare_pipeline_operator_with_context(
+        &self,
+        node: &Arc<common::protocol::PhysicalPlanNode>,
+        metadata: Arc<crate::pipeline::resumable::OperatorMetadata>,
+        phases: &[common::protocol::pipeline_graph::PipelinePhase],
+        context: &crate::pipeline::resumable::executable::OperatorPreparationContext,
+    ) -> Result<Arc<dyn crate::pipeline::resumable::executable::PipelineOperatorState>> {
+        self.inner
+            .prepare_pipeline_operator_with_context(node, metadata, phases, context)
     }
 }

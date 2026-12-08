@@ -50,6 +50,10 @@ pub mod in_subquery;
 pub mod semi_join_placement;
 pub use semi_join_placement::SemiJoinPlacementRule;
 
+/// Pre-aggregate right-side rows for safe LEFT JOIN COUNT patterns.
+pub mod partial_aggregate_pushdown;
+pub use partial_aggregate_pushdown::{InnerAggregatePushdownRule, OwnerOuterCountPushdownRule};
+
 /// Equality-based predicate propagation across inner joins.
 pub mod join_transitivity;
 

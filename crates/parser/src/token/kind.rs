@@ -211,4 +211,6 @@ pub enum TokenKind {
     EOF,
     /// A lexer error (never produced; reserved).
     Error,
+    /// `@` connection reference marker.
+    At,
 }

@@ -15,5 +15,12 @@ reference_code
 assets
 !assets/
 assets/*
+!assets/sql/
+assets/sql/*
+!assets/sql/examples/
+assets/sql/examples/*
+!assets/sql/examples/connection-local.vein
 !assets/website/
 !assets/website/**
+/.junie/
+/.codex/

@@ -1,8 +1,8 @@
 //! Group cardinality estimation shared by AGGREGATE and DISTINCT.
 
-use std::collections::HashSet;
-use plan::{ColumnId, LogicalExpr, VeinSchema};
 use super::{Estimate, EstimateSource, columns::RelationEstimate};
+use plan::{ColumnId, LogicalExpr, VeinSchema};
+use std::collections::HashSet;
 
 /// Both grouping expressions and DISTINCT schema columns feed the same borrowed
 /// key iterator. No temporary expressions or reference-count increments.
@@ -14,21 +14,9 @@ pub(super) fn groups(
     if input.rows.value() == Some(0.0) { return input.rows; }
     let mut seen = HashSet::new();
     let mut key_ids = Vec::new();
-    let mut product = 1.0_f64;
     for key in keys {
         let Some(id) = key else { return Estimate::unknown(EstimateSource::UnsupportedExpression); };
-        if !seen.insert(id) { continue; }
-        key_ids.push(id);
-        let Some(column) = input.columns.get(&id) else {
-            return Estimate::unknown(EstimateSource::MissingColumnStatistics);
-        };
-        let Some((distinct, nulls)) = column.distinct.zip(column.null_fraction) else {
-            return Estimate::unknown(EstimateSource::MissingColumnStatistics);
-        };
-        product *= distinct + if nulls > 0.0 { 1.0 } else { 0.0 };
-        // Bound each multiplication, avoiding overflow for many grouping keys.
-        if let Some(rows) = input.rows.value() { product = product.min(rows); }
-        if !product.is_finite() { return Estimate::unknown(EstimateSource::ArithmeticOverflow); }
+        if seen.insert(id) { key_ids.push(id); }
     }
     key_ids.sort_unstable();
     if let Some(distinct) = input.joint_distinct.get(&key_ids) {
@@ -37,6 +25,23 @@ pub(super) fn groups(
             EstimateSource::Aggregate,
             f64::min,
         );
+    }
+
+    let mut product = 1.0_f64;
+    for id in key_ids {
+        let Some(column) = input.columns.get(&id) else {
+            return Estimate::unknown(EstimateSource::MissingColumnStatistics);
+        };
+        let Some(distinct) = super::columns::group_distinct(column) else {
+            return Estimate::unknown(EstimateSource::MissingColumnStatistics);
+        };
+        let Some(nulls) = column.null_fraction else {
+            return Estimate::unknown(EstimateSource::MissingColumnStatistics);
+        };
+        product *= distinct + if nulls > 0.0 { 1.0 } else { 0.0 };
+        // Bound each multiplication, avoiding overflow for many grouping keys.
+        if let Some(rows) = input.rows.value() { product = product.min(rows); }
+        if !product.is_finite() { return Estimate::unknown(EstimateSource::ArithmeticOverflow); }
     }
     input.rows.combine(Estimate::model(product, EstimateSource::Aggregate),
                        EstimateSource::Aggregate, f64::min)

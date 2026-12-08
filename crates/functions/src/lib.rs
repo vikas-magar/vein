@@ -23,7 +23,10 @@ mod segments;
 #[cfg(test)]
 mod test_support;
 
-pub use aggregate::{AggregateAccumulator, AggregateFunction, AggregateOperation, aggregate_operation};
+pub use aggregate::{
+    AggregateAccumulator, AggregateDecomposition, AggregateDecompositionProvider,
+    AggregateFunction, AggregateMultiplicity, AggregateOperation, aggregate_operation,
+};
 pub use function::{
     FunctionDefinition, FunctionImplementation, FunctionKind, FunctionSignature, RuntimeKind,
     Volatility,

@@ -123,7 +123,7 @@ pub fn build_scan_predicates(context: ScanPredicateContext<'_>) -> Result<ScanPr
                 stage_count = filter_count, key_columns,
                 "runtime filter installed as an independent Parquet row-filter stage");
         }
-        tracing::info!(target: "vein.parquet_runtime_filter",
+        tracing::debug!(target: "vein.parquet_runtime_filter",
             event = "scan_runtime_filters_bound",
             source_id = %common::logging::LogLocation::from(*path),
             filter_names = ?filter_names, stage_count = filter_count,

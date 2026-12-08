@@ -24,4 +24,6 @@ pub mod spill;
 /// Structured execution tracing for canonical plans and batch flow.
 mod trace;
 
-pub use pipeline::{DataChunkView, PipelineNode, Sink, Source, Transform};
+pub use pipeline::{DataChunkView, Source};
+#[cfg(test)]
+pub use pipeline::{PipelineNode, Transform};

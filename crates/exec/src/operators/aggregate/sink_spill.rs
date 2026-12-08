@@ -82,6 +82,7 @@ impl AggregateSink {
                 VeinError::internal(format!("cannot reserve aggregate spill run metadata: {error}"))
             })?;
         self.spill_runs.append(&mut local.spill_runs);
+        self.has_input_batch |= local.has_input_batch;
 
         let started = Instant::now();
         let key_batches_before = self.group_key_batches.len();

@@ -10,6 +10,17 @@ struct Stage {
     predicates: Vec<LogicalExpr>,
 }
 
+pub(super) fn combine_predicates(predicates: &[LogicalExpr]) -> Option<LogicalExpr> {
+    let mut predicates = predicates.iter().cloned();
+    let first = predicates.next()?;
+    Some(predicates.fold(first, |left, right| LogicalExpr::BinaryOp {
+        left: Box::new(left),
+        op: parser::ast::expr::BinaryOp::And,
+        right: Box::new(right),
+        return_type: plan::VeinDataType::Boolean,
+    }))
+}
+
 /// Group total, statistics-supported predicates with identical column sets.
 /// Unknown expressions retain the original fused evaluation order. Estimates
 /// only order safe stages; they never omit a predicate or establish correctness.
@@ -36,14 +47,8 @@ pub(super) fn group_predicates(
         }
     }
     let mut ranked = stages.into_iter().map(|stage| {
-        let combined = stage.predicates.iter().cloned().reduce(|left, right| {
-            LogicalExpr::BinaryOp {
-                left: Box::new(left),
-                op: parser::ast::expr::BinaryOp::And,
-                right: Box::new(right),
-                return_type: plan::VeinDataType::Boolean,
-            }
-        }).expect("a stage contains at least one predicate");
+        let combined = combine_predicates(&stage.predicates)
+            .expect("a stage contains at least one predicate");
         let pass = estimate(&combined).filter(|value| value.is_finite() && (0.0..=1.0).contains(value));
         // Input-column count is a conservative decode-cost proxy. A strategy
         // can supply selectivity from catalog bounds, histograms or sampling.

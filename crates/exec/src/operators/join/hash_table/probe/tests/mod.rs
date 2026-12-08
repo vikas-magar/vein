@@ -6,6 +6,7 @@ use std::sync::Arc;
 mod metrics;
 mod control;
 mod windows;
+mod candidates;
 
 fn view(values: Vec<Option<i64>>) -> DataChunkView {
     dense_view(vec![Arc::new(Int64Array::from(values)) as ArrayRef])
@@ -54,17 +55,23 @@ fn existence_cursor_stops_after_first_accepted_residual_candidate() {
 #[test]
 fn cursor_honors_downstream_stop_inside_nonmatching_collision_chain() {
     let mut table = HashTable::new(JoinKeys::new(vec![0]), JoinKeys::new(vec![0]));
-    table.insert(view(vec![Some(7); 1000])).unwrap();
-    table.buckets.fill(999);
+    table.insert(view(vec![Some(7); 10_000])).unwrap();
+    table.buckets.fill(9_999);
     let probe = view(vec![Some(9)]);
     let mut cursor = HashProbe::new(&table, &probe, false).unwrap();
     let mut batch = Vec::new();
     let mut checks = 0;
-    assert!(!cursor.next_batch(&mut batch, 1, || {
+    let step = cursor.step_batch(&mut batch, 1, 11, || {
         checks += 1;
-        checks > 10
-    }).unwrap());
-    assert!(cursor.examined < 10);
+        checks > 1
+    }).unwrap();
+    assert_eq!(step, HashProbeStep::Runnable);
+    let step = cursor.step_batch(&mut batch, 1, 11, || {
+        checks += 1;
+        checks > 1
+    }).unwrap();
+    assert_eq!(step, HashProbeStep::Stopped);
+    assert_eq!(cursor.examined, 11);
     assert!(batch.is_empty());
 }
 

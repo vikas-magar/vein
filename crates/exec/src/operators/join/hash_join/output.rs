@@ -10,7 +10,7 @@ use super::super::hash_table::HashTable;
 use super::super::rows::OutputRow;
 
 /// Builds bounded join batches from rows referencing any retained build chunk.
-pub(super) struct JoinOutputComposer {
+pub(crate) struct JoinOutputComposer {
     columns: Vec<ViewColumnRef>,
     build_projection: Vec<usize>,
     build_types: Vec<DataType>,
@@ -23,7 +23,7 @@ pub(super) struct JoinOutputComposer {
 }
 
 impl JoinOutputComposer {
-    pub(super) fn new(columns: &[ViewColumnRef], build_types: &[DataType]) -> Self {
+    pub(crate) fn new(columns: &[ViewColumnRef], build_types: &[DataType]) -> Self {
         let mut build_projection = Vec::new();
         let mut projected_types = Vec::new();
         let mut projected_positions = HashMap::new();
@@ -64,7 +64,7 @@ impl JoinOutputComposer {
         }
     }
 
-    pub(super) fn compose(
+    pub(crate) fn compose(
         &mut self,
         table: &HashTable,
         probe: Option<&DataChunkView>,

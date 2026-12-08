@@ -19,7 +19,8 @@ optimizer = { path = "../optimizer" }
 parquet-connector = { path = "../parquet-connector", default-features = false }
 physical = { path = "../physical" }
 plan = { path = "../plan" }
-storage = { path = "../storage", features = ["opendal"] }
+result-encoding = { path = "../result-encoding" }
+storage = { path = "../storage", features = ["opendal", "opendal-s3", "opendal-azblob", "opendal-http"] }
 futures = { workspace = true }
 opendal = { workspace = true }
 serde = { workspace = true }

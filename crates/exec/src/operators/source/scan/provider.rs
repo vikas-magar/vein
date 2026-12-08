@@ -1,13 +1,10 @@
 //! Format-neutral scan-provider contract.
 
-use async_trait::async_trait;
 use catalog::DataFileFormatId;
 use common::Result;
 use common::protocol::{DataSource, FileScanTask};
 
 use types::ColumnId;
-
-use crate::pipeline::PipelineNode;
 
 use super::{ScanPlanningRequest, ScanRequest};
 
@@ -15,7 +12,6 @@ use super::{ScanPlanningRequest, ScanRequest};
 ///
 /// Implementations own format-specific metadata interpretation and decoding.
 /// They expose lazy cursors over reference-backed views, retaining pending I/O.
-#[async_trait]
 pub trait ScanProvider: Send + Sync {
     /// Returns the open identifier used to register this provider.
     fn format_id(&self) -> &DataFileFormatId;
@@ -33,8 +29,4 @@ pub trait ScanProvider: Send + Sync {
     /// Opens a lazy cursor; no downstream operator or client is owned by the provider.
     fn open<'a>(&'a self, request: ScanRequest<'a>) -> super::ScanCursor<'a>;
 
-    /// Drains the same cursor for operators awaiting resumable migration.
-    async fn execute(&self, request: ScanRequest<'_>, next: &mut dyn PipelineNode) -> Result<()> {
-        super::cursor::drain(self.open(request), next).await
-    }
 }

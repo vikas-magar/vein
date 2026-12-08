@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn configured_memory_limit_reaches_recursive_aggregate_state() {
+async fn configured_memory_limit_reaches_resumable_aggregate_state() {
     let input = InputPlanFixture::Pipeline {
         source: DataSource::Memory,
             program: Arc::new(ExpressionProgram::empty()),
@@ -22,7 +22,7 @@ async fn configured_memory_limit_reaches_recursive_aggregate_state() {
     set_input_plan(&mut task, aggregate);
     let runner = DefaultTaskExecutor::with_memory_limit(
         Arc::new(MemoryFeedBuilder::with_values(vec![1, 2, 3])),
-        0,
+        512,
     );
 
     let error = runner
@@ -31,22 +31,24 @@ async fn configured_memory_limit_reaches_recursive_aggregate_state() {
         .expect_err("recursive aggregate must use the configured execution budget");
     assert_eq!(error.category(), error::ErrorCategory::Resource);
     let message = error.to_string();
+    let resource_error = match &error {
+        VeinError::External(external) => external
+            .source_error()
+            .downcast_ref::<Arc<VeinError>>()
+            .map(Arc::as_ref),
+        direct => Some(direct),
+    }
+    .expect("resource error retains its typed execution cause");
     assert!(
-        matches!(
-                &error,
-                VeinError::ResourceExhausted {
-                    resource,
-                    requested,
-                    limit: 0,
-                    unit: error::ResourceUnit::Bytes,
-                } if resource == "aggregate group state" && *requested > 0
-            ),
+        matches!(resource_error, VeinError::ResourceExhausted {
+            resource, requested, limit: 512, unit: error::ResourceUnit::Bytes,
+        } if resource == "aggregate group state" && *requested > 0),
         "expected a bounded aggregate-state memory error, received {error:?}"
     );
     assert!(
-        message.starts_with("Resource exhausted: aggregate group state, requested "),
+        message.contains("Resource exhausted: aggregate group state, requested "),
         "resource errors should identify the bounded state concisely: {message}"
     );
-    assert!(message.ends_with("bytes, limit 0 bytes"), "{message}");
+    assert!(message.ends_with("bytes, limit 512 bytes"), "{message}");
     assert!(!message.contains("PhysicalPlanOperator"), "{message}");
 }

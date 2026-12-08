@@ -1,7 +1,9 @@
 use super::super::{ErasedResumableOperator, ParallelismCapability};
 use super::ExecutableStage;
+use super::WorkerExecutionContext;
 use common::protocol::PipelineId;
 use common::{Result, VeinError};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 /// Bound source-to-sink stage sequence derived from a canonical pipeline.
@@ -20,8 +22,24 @@ impl ExecutablePipeline {
     pub fn parallelism(&self) -> ParallelismCapability { self.parallelism }
     /// Allocates local stages without copying canonical nodes or input data.
     pub fn create_worker(self: &Arc<Self>) -> Result<PipelineInstance> {
+        self.create_worker_with_context(WorkerExecutionContext::single())
+    }
+
+    /// Allocates stages with an exact scheduler worker slot and pipeline width.
+    pub fn create_worker_for_slot(
+        self: &Arc<Self>,
+        slot: usize,
+        count: NonZeroUsize,
+    ) -> Result<PipelineInstance> {
+        self.create_worker_with_context(WorkerExecutionContext::new(slot, count)?)
+    }
+
+    fn create_worker_with_context(
+        self: &Arc<Self>,
+        worker: WorkerExecutionContext,
+    ) -> Result<PipelineInstance> {
         let stages: Vec<Option<Box<dyn ErasedResumableOperator>>> = self.stages.iter()
-            .map(|stage| stage.state.create_stage(stage.definition.phase()))
+            .map(|stage| stage.state.create_stage_for_worker(stage.definition.phase(), worker))
             .collect::<Result<Vec<_>>>()?.into_iter().map(Some).collect();
         let completed = vec![false; stages.len()];
         Ok(PipelineInstance { definition: Arc::clone(self), stages, completed })
@@ -56,7 +74,9 @@ impl PipelineInstance {
         self.stages[index] = None;
         *completed = true;
         let stage = &self.definition.stages[index];
-        if stage.capabilities.parallelism == ParallelismCapability::CombineLocalState {
+        if matches!(stage.capabilities.parallelism,
+            ParallelismCapability::CombineLocalState | ParallelismCapability::SerialWithCombine)
+        {
             stage.state.combine_stage(stage.definition.phase(), local)?;
         }
         Ok(())

@@ -40,3 +40,58 @@ fn missing_ndv_keeps_bounds_and_known_empty_or_constant_populations() {
     let c = empty.schema().fields[0].clone();
     assert_eq!(rows(&filter(empty, predicate(&c, BinaryOp::Eq, LogicalLiteral::Int64(1)))), Some(0.0));
 }
+
+#[test]
+fn multiple_unbounded_population_priors_do_not_estimate_group_count() {
+    let input = join(
+        scan(1, Some(100), None, Some(0)),
+        scan(2, Some(100), None, Some(0)),
+        JoinType::Cross,
+        false,
+    );
+    let keys = input.schema().fields.iter().cloned()
+        .map(LogicalExpr::Column).collect();
+    let estimate = root(&aggregate(input, vec![keys])).rows;
+    assert_eq!(estimate.value(), None);
+    assert_eq!(estimate.source, EstimateSource::MissingColumnStatistics);
+}
+
+#[test]
+fn bounded_prior_estimates_groups_from_discrete_domain() {
+    let mut input = scan(1, Some(100), None, Some(0));
+    bounds(&mut input, LogicalLiteral::Int64(1), LogicalLiteral::Int64(3));
+    let key = LogicalExpr::Column(input.schema().fields[0].clone());
+    assert_eq!(rows(&aggregate(input, vec![vec![key]])), Some(3.0));
+}
+
+#[test]
+fn measured_joint_ndv_estimates_groups_without_individual_ndvs() {
+    let schema = VeinSchema {
+        fields: vec![column(1, "first", false), column(2, "second", false)],
+    };
+    let statistics = TableStatistics {
+        num_rows: Some(100),
+        column_statistics: [
+            ("first".into(), ColumnStatistics { null_count: Some(0), ..Default::default() }),
+            ("second".into(), ColumnStatistics { null_count: Some(0), ..Default::default() }),
+        ].into(),
+        column_groups: vec![plan::ColumnGroupStatistics {
+            columns: vec!["first".into(), "second".into()],
+            distinct_count: Some(15),
+            distinct_count_relative_error: Some(0.02),
+            distinct_sketch: None,
+        }],
+        ..Default::default()
+    };
+    let table = Arc::new(TableMetadata::new("paired", Arc::new(schema.clone()))
+        .with_statistics(statistics));
+    let input = LogicalPlan::Scan {
+        table,
+        projection: None,
+        filters: vec![],
+        schema: Box::new(schema),
+    };
+    let keys = input.schema().fields.iter().cloned()
+        .map(LogicalExpr::Column).collect();
+    assert_eq!(rows(&aggregate(input, vec![keys])), Some(15.0));
+}

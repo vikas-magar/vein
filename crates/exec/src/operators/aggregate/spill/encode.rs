@@ -8,7 +8,7 @@ impl AggregateSpillSchema {
     /// The iterator should snapshot groups on demand so accumulator snapshots,
     /// Arrow builders, and record batches stay bounded by the run batch size.
     #[cfg(test)]
-    pub(super) fn write_run<W, I>(&self, output: W, groups: I) -> Result<W>
+    pub(in crate::operators::aggregate) fn write_run<W, I>(&self, output: W, groups: I) -> Result<W>
     where
         W: IpcRunOutput,
         I: IntoIterator<Item=AggregateIntermediateGroup>,

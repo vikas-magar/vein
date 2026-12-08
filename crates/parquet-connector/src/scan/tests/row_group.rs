@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use super::support::{
-    Int64Collector, scan_config, scan_with_config, write_multi_row_group_parquet,
+    collect_scan, int64_values, scan_config, scan_with_config, write_multi_row_group_parquet,
 };
-use exec::pipeline::Source;
 
 #[tokio::test]
 async fn parquet_scan_reads_only_its_assigned_row_group_range() {
@@ -19,12 +18,9 @@ async fn parquet_scan_reads_only_its_assigned_row_group_range() {
         ),
     )]));
     config.files[0].scan_unit_range = Some(1..2);
-    let mut scan = scan_with_config(config);
-    let mut sink = Int64Collector::default();
+    let scan = scan_with_config(config);
+    let values = int64_values(collect_scan(&scan).await.expect("scan assigned row-group range"))
+        .expect("read Int64 rows");
 
-    scan.execute(&mut sink)
-        .await
-        .expect("scan assigned row-group range");
-
-    assert_eq!(sink.0, vec![2, 3]);
+    assert_eq!(values, vec![2, 3]);
 }

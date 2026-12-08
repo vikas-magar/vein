@@ -1,6 +1,7 @@
 use crate::pipeline::DataChunkView;
 use crate::pipeline::resumable::{
     Handoff, InputEvent, LocalStateOperator, OperatorInputPort, OperatorStep, ResumableOperator,
+    WaitCategory,
 };
 use common::{Result, VeinError};
 use std::collections::VecDeque;
@@ -49,6 +50,9 @@ impl Script {
 
 impl ResumableOperator for Script {
     type WaitReason = u8;
+
+    fn wait_category(&self, _: &Self::WaitReason) -> WaitCategory { WaitCategory::External }
+
     fn push_input(
         &mut self,
         _: OperatorInputPort,

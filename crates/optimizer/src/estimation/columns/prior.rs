@@ -11,6 +11,21 @@ pub(super) fn distinct_upper_bound(stats: &ColumnStatistics, rows: u64) -> f64 {
     population.min(bounded_domain(min, max).unwrap_or(population))
 }
 
+pub(in crate::estimation) fn group_distinct(
+    column: &super::ColumnEstimate<'_>,
+) -> Option<f64> {
+    let has_bounded_domain = column
+        .min
+        .zip(column.max)
+        .and_then(|(min, max)| bounded_domain(min, max))
+        .is_some();
+    if column.distinct_is_prior && !has_bounded_domain {
+        None
+    } else {
+        column.distinct
+    }
+}
+
 pub(super) fn bounded_domain(min: &LogicalLiteral, max: &LogicalLiteral) -> Option<f64> {
     if crate::statistics::compare(min, max).is_some_and(|order| order.is_eq()) { return Some(1.0); }
     let discrete = matches!((min, max),

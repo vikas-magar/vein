@@ -19,7 +19,7 @@ impl AggregateSink {
 
     pub(super) fn output_range_view(&mut self, range: Range<usize>) -> Result<DataChunkView> {
         self.tracker.check_cancelled()?;
-        let started = Instant::now();
+        let started = self.metrics.enabled.then(Instant::now);
         let width = self.plan.types.len();
         let mut columns = Vec::with_capacity(width);
         for column in 0..self.plan.groups as usize {
@@ -30,8 +30,10 @@ impl AggregateSink {
             columns.push(owned_array_view(array, range.len())?);
         }
         let output = DataChunkView::new(range.len(), columns, SelectionVector::new_dense(range.len()))?;
-        self.metrics.output_materialize_ns = self.metrics.output_materialize_ns
-            .saturating_add(started.elapsed().as_nanos() as u64);
+        if let Some(started) = started {
+            self.metrics.output_materialize_ns = self.metrics.output_materialize_ns
+                .saturating_add(started.elapsed().as_nanos() as u64);
+        }
         Ok(output)
     }
 

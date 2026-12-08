@@ -7,10 +7,14 @@ pub(super) struct ProbeRow {
 }
 
 impl<T, V> HashProbe<T, V>
-where T: std::ops::Deref<Target=HashTable>, V: std::ops::Deref<Target=DataChunkView> {
+where
+    T: std::ops::Deref<Target=HashTable>,
+    V: std::ops::Deref<Target=DataChunkView>,
+{
     pub(super) fn load_window(&mut self) -> Result<bool> {
         if self.next_window >= self.view.num_rows() { return Ok(false); }
         self.rows.clear();
+        self.round_had_candidates = false;
         self.window_start = self.next_window;
         self.position = 0;
         let end = self.view.num_rows().min(self.window_start + self.rows.capacity());

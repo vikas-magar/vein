@@ -3,10 +3,12 @@ use exec::runtime::filter::RuntimeFilterSet;
 
 use crate::scan::parquet::execute::file::pruning::PruningSummary;
 use crate::scan::parquet::projection::ScanProjection;
+use crate::scan::parquet::execute::file::strategy::PredicateReadStrategy;
 
 pub(in crate::scan::parquet::execute::file) struct ReadyScan<'a> {
     pub(in crate::scan::parquet::execute::file) path: &'a str,
     pub(in crate::scan::parquet::execute::file) projection: &'a ScanProjection,
+    pub(in crate::scan::parquet::execute::file) strategy: PredicateReadStrategy,
     pub(in crate::scan::parquet::execute::file) summary: &'a PruningSummary,
     pub(in crate::scan::parquet::execute::file) pushdown: Option<&'a ScanPredicate>,
     pub(in crate::scan::parquet::execute::file) pushed_filter_columns: &'a [&'a str],
@@ -23,15 +25,16 @@ pub(in crate::scan::parquet::execute::file) struct ReadyScan<'a> {
 
 pub(in crate::scan::parquet::execute::file) fn log_ready(scan: ReadyScan<'_>) {
     let summary = scan.summary;
-    tracing::info!(
+    tracing::debug!(
         target: "vein.parquet_audit",
         event = "scan_ready",
         source_id = %common::logging::LogLocation::from(scan.path),
         format = "parquet",
         read_projection_roots = ?scan.projection.read_roots,
         output_projection_positions = ?scan.projection.output_positions,
-        predicate_handoff = "parquet_row_filter_late_materialization",
-        late_materialization = true,
+        predicate_handoff = ?scan.strategy,
+        late_materialization = scan.strategy == PredicateReadStrategy::LateMaterialized,
+        post_decode_selection = scan.strategy == PredicateReadStrategy::EagerSelection,
         post_decode_row_gather = false,
         footer_hit = scan.footer_hit,
         file_size_bytes = scan.file_size_bytes,

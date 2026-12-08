@@ -1,11 +1,19 @@
 //! Ordinal lineage from a join key through safe, row-preserving expression stages.
 use common::protocol::{DataSource, ExprKind, ExpressionProgram, ExpressionStep, JoinPlan, PhysicalPlanNode, PhysicalPlanOperator};
+use std::sync::Arc;
 use types::ColumnId;
 
-/// Resolves source identities without relying on names or alias output identities.
-pub(in crate::runtime) fn direct_scan_probe_columns<'a>(
+/// Safe direct-scan lineage, including the canonical plan node identity.
+pub(in crate::runtime) struct DirectScanProbe<'a> {
+    pub source: &'a DataSource,
+    pub columns: Vec<ColumnId>,
+    pub node_pointer: usize,
+}
+
+/// Resolves filter columns and the exact scan node through safe transforms.
+pub(in crate::runtime) fn direct_scan_probe<'a>(
     probe: &'a PhysicalPlanNode, plan: &JoinPlan,
-) -> Option<(&'a DataSource, Vec<ColumnId>)> {
+) -> Option<DirectScanProbe<'a>> {
     if plan.probe_keys.is_empty() || plan.probe_keys.len() != plan.build_keys.len() { return None; }
     let mut keys = plan.probe_keys.clone();
     let mut types = Vec::with_capacity(keys.len());
@@ -16,11 +24,13 @@ pub(in crate::runtime) fn direct_scan_probe_columns<'a>(
         types.push(expected);
     }
     let mut node = probe;
+    let mut node_pointer = node as *const PhysicalPlanNode as usize;
     loop {
         match &node.operator {
             PhysicalPlanOperator::Transform { input, program } => {
                 remap(program, &mut keys)?;
                 node = input;
+                node_pointer = Arc::as_ptr(input) as usize;
             }
             PhysicalPlanOperator::Pipeline { source, input_schema, program } => {
                 remap(program, &mut keys)?;
@@ -32,7 +42,11 @@ pub(in crate::runtime) fn direct_scan_probe_columns<'a>(
                     if column.data_type != *expected || source_column.data_type != *expected { return None; }
                     columns.push(column.id);
                 }
-                return Some((source.as_ref(), columns));
+                return Some(DirectScanProbe {
+                    source: source.as_ref(),
+                    columns,
+                    node_pointer,
+                });
             }
             _ => return None,
         }

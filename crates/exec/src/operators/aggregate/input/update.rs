@@ -12,7 +12,8 @@ pub(super) fn update_aggregate_states(
     let dictionary_ids = &sink.dictionary_ids;
     let batch_group_ids = &sink.batch_group_ids;
     let group_ids_by_set = &mut sink.group_ids_by_set;
-    let group_ids_distribution_started = Instant::now();
+    let metrics_enabled = sink.metrics.enabled;
+    let group_ids_distribution_started = metrics_enabled.then(Instant::now);
     for group_ids in group_ids_by_set.iter_mut() {
         group_ids.clear();
     }
@@ -36,14 +37,14 @@ pub(super) fn update_aggregate_states(
             group_ids_by_set[candidate % grouping_set_count].push(slot);
         }
     }
-    sink.metrics.group_ids_distribution_ns = sink
-        .metrics
-        .group_ids_distribution_ns
-        .saturating_add(group_ids_distribution_started.elapsed().as_nanos() as u64);
+    if let Some(started) = group_ids_distribution_started {
+        sink.metrics.group_ids_distribution_ns = sink.metrics.group_ids_distribution_ns
+            .saturating_add(started.elapsed().as_nanos() as u64);
+    }
 
     // Resolve each physical input layout once per aggregate column and
     // batch, then fold the selected rows through the borrowed view.
-    let state_update_started = Instant::now();
+    let state_update_started = metrics_enabled.then(Instant::now);
     for (offset, op) in sink.plan.aggs.iter().enumerate() {
         if *op == AggOpCode::CountDistinct {
             continue;
@@ -59,14 +60,13 @@ pub(super) fn update_aggregate_states(
             )?;
         }
     }
-    sink.metrics.state_update_ns = sink
-        .metrics
-        .state_update_ns
-        .saturating_add(state_update_started.elapsed().as_nanos() as u64);
-    sink.metrics.input_rows = sink
-        .metrics
-        .input_rows
-        .saturating_add(input_rows as u64);
-    sink.metrics.input_batches = sink.metrics.input_batches.saturating_add(1);
+    if let Some(started) = state_update_started {
+        sink.metrics.state_update_ns = sink.metrics.state_update_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
+    if metrics_enabled {
+        sink.metrics.input_rows = sink.metrics.input_rows.saturating_add(input_rows as u64);
+        sink.metrics.input_batches = sink.metrics.input_batches.saturating_add(1);
+    }
+    sink.has_input_batch = true;
     Ok(())
 }

@@ -50,12 +50,56 @@ fn shared_arrays_are_charged_once_and_returned_views_retain_query_leases() {
 }
 
 #[test]
-fn sparse_views_are_limited_by_the_full_array_they_pin() {
-    let (_consumer, mut producers, tracker, _) = setup(OutputOrder::Unordered, 1, 1);
+fn sparse_views_compact_pinned_source_arrays_before_admission() {
+    let (mut consumer, mut producers, tracker, _) = setup(OutputOrder::Unordered, 1, 1);
     let baseline = tracker.used();
     let array: ArrayRef = Arc::new(Int64Array::from(vec![0; 10_000]));
-    let sparse = selected_view(vec![array], SelectionVector::new_sparse(vec![4]));
-    assert!(matches!(permit(&mut producers[0]).prepare(sparse), Err(VeinError::ResourceExhausted { .. })));
+    let sparse = selected_view(vec![Arc::clone(&array)], SelectionVector::new_sparse(vec![4]));
+    permit(&mut producers[0]).prepare(sparse).unwrap().publish().unwrap();
+    let batch = fetch(&mut consumer);
+    assert_eq!(value(&batch), 0);
+    assert!(!Arc::ptr_eq(batch.view().source_arrays_for_column(0).unwrap().first().unwrap(), &array));
+    drop(batch);
+    assert_eq!(tracker.used(), baseline);
+    producers[0].finish().unwrap();
+}
+
+#[test]
+fn one_active_contiguous_row_is_detached_from_its_large_source_array() {
+    let (mut consumer, mut producers, _, _) = setup(OutputOrder::Unordered, 1, 1);
+    let array: ArrayRef = Arc::new(Int64Array::from_iter_values(0..10_000));
+    let source = dense_view(vec![Arc::clone(&array)]);
+    let sliced = source.slice_rows(4, 1).unwrap();
+    permit(&mut producers[0]).prepare(sliced).unwrap().publish().unwrap();
+    let batch = fetch(&mut consumer);
+    assert_eq!(value(&batch), 4);
+    assert!(!Arc::ptr_eq(batch.view().source_arrays_for_column(0).unwrap().first().unwrap(), &array));
+    producers[0].finish().unwrap();
+}
+
+#[test]
+fn result_compaction_reports_detached_arrow_buffer_footprint() {
+    let source_array: ArrayRef = Arc::new(Int64Array::from_iter_values(0..10_000));
+    let source = dense_view(vec![Arc::clone(&source_array)]);
+    let selected = source.slice_rows(4, 1).unwrap();
+    let (detached, report) = super::super::compaction::compact(&selected).unwrap();
+    let output = detached.source_arrays_for_column(0).unwrap()[0].clone();
+
+    assert_eq!(detached.num_rows(), 1);
+    assert!(!Arc::ptr_eq(&output, &source_array));
+    assert_eq!(report.shared_columns, 0);
+    assert_eq!(report.gathered_columns, 1);
+    assert_eq!(report.gathered_output_buffer_bytes, output.get_buffer_memory_size());
+}
+
+#[test]
+fn a_logically_oversized_row_still_fails_after_compaction() {
+    use arrow::array::StringArray;
+    let (_consumer, mut producers, tracker, _) = setup(OutputOrder::Unordered, 1, 1);
+    let baseline = tracker.used();
+    let array: ArrayRef = Arc::new(StringArray::from(vec!["x".repeat(1_024)]));
+    let oversized = dense_view(vec![array]);
+    assert!(matches!(permit(&mut producers[0]).prepare(oversized), Err(VeinError::ResourceExhausted { .. })));
     assert_eq!(tracker.used(), baseline);
     producers[0].finish().unwrap();
 }
@@ -100,9 +144,9 @@ fn slow_consumers_bound_queued_and_reserved_output() {
 }
 
 #[test]
-fn a_small_selection_still_accounts_for_a_large_retained_row_map() {
+fn a_small_selection_compacts_a_large_retained_row_map() {
     use crate::pipeline::{RowMapping, SourceRow, ViewColumn};
-    let (_consumer, mut producers, _, _) = setup(OutputOrder::Unordered, 1, 1);
+    let (mut consumer, mut producers, _, _) = setup(OutputOrder::Unordered, 1, 1);
     let mapping = Arc::new(RowMapping::new(Arc::from(vec![1]),
                                            vec![Some(SourceRow::new(0, 0).unwrap()); 10_000]).unwrap());
     let column = ViewColumn::new(vec![Arc::new(Int64Array::from(vec![1])) as ArrayRef],
@@ -110,6 +154,10 @@ fn a_small_selection_still_accounts_for_a_large_retained_row_map() {
     let view = DataChunkView::new(10_000, vec![column], SelectionVector::new_sparse(vec![0])).unwrap();
     assert_eq!(view.num_rows(), 1);
     assert!(view.retained_metadata_bytes().unwrap() >= 10_000 * std::mem::size_of::<SourceRow>());
-    assert!(matches!(permit(&mut producers[0]).prepare(view), Err(VeinError::ResourceExhausted { .. })));
+    permit(&mut producers[0]).prepare(view).unwrap().publish().unwrap();
+    let batch = fetch(&mut consumer);
+    assert_eq!(value(&batch), 1);
+    assert!(batch.view().retained_metadata_bytes().unwrap() < 10_000 * std::mem::size_of::<SourceRow>());
+    drop(batch);
     producers[0].finish().unwrap();
 }

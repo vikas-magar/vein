@@ -30,6 +30,23 @@ impl ParquetMetadataService {
         self.store.clone()
     }
 
+    /// Shares immutable default Arrow reader state for an exact object version.
+    pub(crate) fn reader_metadata(
+        &self,
+        source: &StorageFileMetadata,
+        footer: &Arc<ParquetMetaData>,
+    ) -> Result<Arc<ArrowReaderMetadata>> {
+        let parse = || ArrowReaderMetadata::try_new(
+            Arc::clone(footer), ArrowReaderOptions::new(),
+        ).map(Arc::new).map_err(|error| {
+            VeinError::internal(format!("derive Parquet Arrow reader metadata: {error}"))
+        });
+        match MetadataKey::from_storage(MetadataKind::new("parquet.arrow_reader.default"), source) {
+            Some(key) => self.store.get_or_parse(key, parse).map(|(metadata, _)| metadata),
+            None => parse(),
+        }
+    }
+
     /// Loads and caches optional page indexes from a seekable Parquet source.
     pub fn load_footer_from_seekable<R: ChunkReader>(
         &self,

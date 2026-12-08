@@ -46,7 +46,7 @@ fn aggregate_and_sort_create_blocking_boundaries_and_ordered_dependencies() {
     });
     let sorted = node(PhysicalPlanOperator::Sort {
         input: aggregate,
-        plan: SortPlan { keys: Vec::new() },
+        plan: SortPlan { keys: Vec::new(), limit: None },
         key_program: None,
         output_columns: 0,
     });

@@ -126,16 +126,20 @@ impl DefaultPipelineStageBuilder {
                 ..
             } => {
                 let (child, schema) = self.lower_node(input)?;
+                let spec = LimitSpec {
+                    offset: *offset,
+                    count: *count,
+                };
+                if let Some(top_n) = super::sort_limit::fuse_limit_into_sort(&child, spec) {
+                    return Ok((top_n, schema));
+                }
                 let output_schema = Arc::new(schema);
                 Ok((
                     Arc::new(PhysicalPlanNode {
                         output_schema: Arc::clone(&output_schema),
                         operator: PhysicalPlanOperator::Limit {
                             input: child,
-                            spec: LimitSpec {
-                                offset: *offset,
-                                count: *count,
-                            },
+                            spec,
                         },
                     }),
                     (*output_schema).clone(),

@@ -1,5 +1,9 @@
-use crate::pipeline::{DataChunkView, PipelineNode, Source};
+use crate::operators::source::scan::cursor::ScanCursor;
+use crate::pipeline::{DataChunkView, Source};
 use common::Result;
+
+#[cfg(test)]
+mod tests;
 
 /// An in-memory data source over a single reference-backed view.
 pub struct MemorySource {
@@ -13,13 +17,10 @@ impl MemorySource {
     }
 }
 
-#[async_trait::async_trait]
 impl Source for MemorySource {
-    async fn execute(&mut self, next: &mut dyn PipelineNode) -> Result<()> {
-        if let Some(view) = self.view.take() {
-            next.push(view).await?;
-        }
-        next.flush().await?;
-        Ok(())
+    fn into_cursor(mut self: Box<Self>) -> Result<ScanCursor<'static>> {
+        let views = self.view.take().into_iter().map(Ok);
+        Ok(Box::pin(futures::stream::iter(views)))
     }
+
 }

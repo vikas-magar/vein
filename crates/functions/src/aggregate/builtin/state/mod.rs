@@ -6,6 +6,7 @@ mod combine;
 mod finalize;
 mod number;
 mod numeric;
+mod numeric_batch;
 mod update;
 
 use std::any::Any;

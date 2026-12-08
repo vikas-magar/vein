@@ -1,7 +1,6 @@
 //! Contracts for cooperative, resumable pipeline stages.
 //!
-//! These types define ownership and progress; the existing recursive runtime
-//! remains the active driver until the later migration tasks replace it.
+//! These types define ownership and progress for the active task executor.
 
 mod configuration;
 mod batch;
@@ -36,7 +35,7 @@ pub use common::protocol::extension::{
 pub use factory::{OperatorGlobalState, TypedOperatorFactory};
 pub use input::{Handoff, InputEvent};
 pub use operator::{
-    ErasedResumableOperator, ErasedWaitReason, LocalStateOperator, ResumableOperator,
+    ErasedResumableOperator, ErasedWaitReason, LocalStateOperator, ResumableOperator, WaitCategory,
 };
 pub use progress::OperatorStep;
 pub use registry::OperatorFactoryRegistry;

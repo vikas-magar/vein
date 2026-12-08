@@ -1,19 +1,23 @@
 //! Limit transform operator: truncates and offsets in-flight rows.
 
+#[cfg(test)]
 use crate::pipeline::{DataChunkView, PipelineNode, Transform};
+#[cfg(test)]
 use common::Result;
 /// Resumable LIMIT state and stage adapters.
 pub mod resumable;
 mod window;
 pub use resumable::LimitState;
-use window::LimitWindow;
+pub(crate) use window::LimitWindow;
 
 /// A synchronous [`Transform`] that limits the number of rows produced by a pipeline.
+#[cfg(test)]
 pub struct LimitTransform {
     window: LimitWindow,
     next: Box<dyn PipelineNode>,
 }
 
+#[cfg(test)]
 impl LimitTransform {
     /// Create a new [`LimitTransform`] with the given offset and count.
     pub fn new(
@@ -28,6 +32,7 @@ impl LimitTransform {
     }
 }
 
+#[cfg(test)]
 #[async_trait::async_trait]
 impl PipelineNode for LimitTransform {
     async fn push(&mut self, chunk: DataChunkView) -> Result<()> {
@@ -47,6 +52,7 @@ impl PipelineNode for LimitTransform {
     }
 }
 
+#[cfg(test)]
 impl Transform for LimitTransform {}
 
 #[cfg(test)]

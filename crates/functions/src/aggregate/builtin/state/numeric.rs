@@ -18,26 +18,33 @@ impl<T: AggregateNumber> NumericAccumulator<T> {
         Self { operation, value: None, count: 0, scale, decimal_precision_limit }
     }
 
-    pub(super) fn update(&mut self, value: Option<T>) -> Result<()> {
+    pub(super) fn update_sum(&mut self, value: Option<T>) -> Result<()> {
+        if let Some(value) = value { self.add(value, "SUM")?; }
+        Ok(())
+    }
+
+    pub(super) fn update_avg(&mut self, value: Option<T>) -> Result<()> {
         let Some(value) = value else { return Ok(()) };
-        match self.operation.clone() {
-            AggregateOperation::Sum | AggregateOperation::Avg => {
-                self.value = Some(match self.value {
-                    Some(current) => current.checked_add(value, self.decimal_precision_limit)
-                        .ok_or_else(|| VeinError::internal(format!(
-                            "overflow while computing {}", self.operation.name()
-                        )))?,
-                    None => value,
-                });
-                if self.operation == AggregateOperation::Avg {
-                    self.count = self.count.checked_add(1)
-                        .ok_or_else(|| VeinError::internal("AVG count overflow"))?;
-                }
-            }
-            AggregateOperation::Min => self.value = Some(self.value.map_or(value, |v| v.minimum(value))),
-            AggregateOperation::Max => self.value = Some(self.value.map_or(value, |v| v.maximum(value))),
-            other => return Err(VeinError::internal(format!("unsupported numeric aggregate {other:?}"))),
-        }
+        self.add(value, "AVG")?;
+        self.count = self.count.checked_add(1)
+            .ok_or_else(|| VeinError::internal("AVG count overflow"))?;
+        Ok(())
+    }
+
+    pub(super) fn update_min(&mut self, value: Option<T>) {
+        if let Some(value) = value { self.value = Some(self.value.map_or(value, |v| v.minimum(value))); }
+    }
+
+    pub(super) fn update_max(&mut self, value: Option<T>) {
+        if let Some(value) = value { self.value = Some(self.value.map_or(value, |v| v.maximum(value))); }
+    }
+
+    fn add(&mut self, value: T, operation: &str) -> Result<()> {
+        self.value = Some(match self.value {
+            Some(current) => current.checked_add(value, self.decimal_precision_limit)
+                .ok_or_else(|| VeinError::internal(format!("overflow while computing {operation}")))?,
+            None => value,
+        });
         Ok(())
     }
 

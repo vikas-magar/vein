@@ -34,7 +34,7 @@ fn sort_input_and_source_keep_computed_key_program_in_the_canonical_node() {
     let program = Arc::new(ExpressionProgram::empty());
     let sorted = node(PhysicalPlanOperator::Sort {
         input: source(),
-        plan: SortPlan { keys: vec![] },
+        plan: SortPlan { keys: vec![], limit: None },
         key_program: Some(Arc::clone(&program)),
         output_columns: 0,
     });

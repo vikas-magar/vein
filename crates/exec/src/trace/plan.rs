@@ -8,28 +8,12 @@ impl ExecutionTrace {
         }
 
         let id = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
-        let statistics = self.statistics_context.register_operator(
-            OperatorStatisticsIdentity {
-                node_id: id,
-                task_id: self.task_identity,
-            },
-            operator_name(&node.operator),
-        );
-        let metrics = Arc::new(NodeMetrics {
+        let metrics = Arc::new(NodeDescriptor {
             node: Arc::clone(node),
             id,
             operator: operator_name(&node.operator),
             operator_config: operator_config(&node.operator),
-            statistics: Arc::clone(&statistics),
             child_ids: OnceLock::new(),
-            source_array_count_seen: statistics.register_counter("source_array_count_seen"),
-            source_array_bytes_seen: statistics.register_counter("source_array_bytes_seen"),
-            downstream_push_ns: statistics.register_counter("downstream_push_ns"),
-            execution_completed: statistics.register_counter("execution_completed"),
-            execution_cancelled: statistics.register_counter("execution_cancelled"),
-            execution_failed: statistics.register_counter("execution_failed"),
-            execution_dropped: statistics.register_counter("execution_dropped"),
-            resources: Arc::new(OperatorResourceMetrics::default()),
         });
         self.node_ids.insert(identity, id);
         self.nodes.push(Arc::clone(&metrics));

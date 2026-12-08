@@ -40,7 +40,7 @@ pub mod testing;
 
 pub use pipe::query::QueryBinder;
 pub use functions::{FunctionCatalog as FunctionRegistry, FunctionKind, FunctionSignature, RuntimeKind};
-pub use traits::{BoundQuery, LogicalBinder};
+pub use traits::{BoundQuery, ExternalSourceResolver, LogicalBinder};
 
 #[cfg(test)]
 mod tests;

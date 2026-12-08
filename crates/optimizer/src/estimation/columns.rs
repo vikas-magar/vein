@@ -5,6 +5,7 @@ use plan::{ColumnId, ColumnStatistics, LogicalExpr, LogicalLiteral, VeinSchema};
 use parser::ast::expr::BinaryOp;
 use super::{Estimate, EstimateSource};
 mod prior;
+pub(super) use prior::group_distinct;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ColumnEstimate<'a> {

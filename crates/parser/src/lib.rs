@@ -9,7 +9,10 @@
 pub mod ast;
 /// Recursive-descent parser and parse errors.
 pub mod parser;
+/// Connection statements and top-level SQL statement splitting.
+pub mod connection;
 /// Lexer, tokens, and source spans.
 pub mod token;
 
 pub use parser::{ParseError, Parser};
+pub use connection::{ConnectionOptionValue, ConnectionStatement, split_statements};

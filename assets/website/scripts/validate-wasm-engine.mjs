@@ -11,6 +11,7 @@ import { createEngineRuntime } from "../public/worker/engine-runtime.mjs";
 import { formatCell } from "../components/workbench/results/format.mjs";
 import { ResultCollector } from "../components/workbench/engine/result-collector.mjs";
 import { assembleArrowTables } from "../components/workbench/results/assemble.mjs";
+import { compareDuckDbResult, parseNamedQueries } from "./tpch-result-comparison.mjs";
 
 const origin = process.env.VEIN_WEBSITE_URL ?? "http://127.0.0.1:3000";
 
@@ -72,8 +73,13 @@ async function validate(directory) {
             assembleArrowTables);
           collectors.set(message.requestId, collector);
         }
-        void collector.append(message).then(() => receive({ type: "result-ack", requestId: message.requestId,
-          sequence: message.sequence, accepted: true }));
+        void collector.append(message).then(
+          () => receive({ type: "result-ack", requestId: message.requestId,
+            executionId: message.executionId, sequence: message.sequence, accepted: true }),
+          cause => receive({ type: "result-ack", requestId: message.requestId,
+            executionId: message.executionId, sequence: message.sequence, accepted: false,
+            message: cause.message ?? String(cause) }),
+        );
       } else {
         if (message.type === "result") {
           message.table = collectors.get(message.requestId).finish(message.transport).table;
@@ -104,11 +110,13 @@ async function validate(directory) {
     assert.equal(String(next.table.getChildAt(0).get(0)), "3");
   }
   if (process.argv.includes("--tpch")) {
+    const ansiSource = await readFile(new URL("../../sql/tpch/ansi/queries.sql", import.meta.url), "utf8");
+    const ansiQueries = parseNamedQueries(ansiSource);
     const queries = await (await fetch(new URL("/queries/tpch-pipe.json", origin))).json();
     const failures = [];
     for (const [index, { id, query }] of queries.entries()) {
       const requestId = 10 + index;
-      console.log(`Executing ${id} on the existing engine`);
+      console.log(`Executing ${id} on Vein WASM and DuckDB over identical Parquet files`);
       await receive({ type: "query", requestId, query });
       const message = messages.find(value => value.requestId === requestId && ["result", "error"].includes(value.type));
       if (message?.type !== "result") {
@@ -116,7 +124,26 @@ async function validate(directory) {
         console.log(JSON.stringify(message ?? messages.at(-1)));
         continue;
       }
-      console.log(JSON.stringify({ id, rows: message.table.numRows, engineMs: message.engineMs }));
+      const ansiQuery = ansiQueries.get(id.toUpperCase());
+      if (!ansiQuery) {
+        failures.push(id);
+        console.error(`${id}: no matching ANSI reference query`);
+        continue;
+      }
+      const referenceQuery = ansiQuery.replace(/'\{\{DATA_ROOT\}\}\/([a-z0-9_-]+)\/\*\.parquet'/gi,
+        (_, tableName) => `'${directory.replaceAll("'", "''")}/${tableName}.parquet'`);
+      const [values, schema] = await Promise.all([
+        promisify(execFile)("duckdb", ["-json", "-c", referenceQuery], { maxBuffer: 16 * 1024 * 1024 }),
+        promisify(execFile)("duckdb", ["-json", "-c", `DESCRIBE ${referenceQuery}`], { maxBuffer: 1024 * 1024 }),
+      ]);
+      const comparison = compareDuckDbResult(message.table, JSON.parse(values.stdout),
+        JSON.parse(schema.stdout), ansiQuery);
+      console.log(JSON.stringify({ id, rows: message.table.numRows, duckdbRows: JSON.parse(values.stdout).length,
+        engineMs: message.engineMs, matches: comparison.matches, typesMatch: comparison.typesMatch,
+        valuesMatch: comparison.valuesMatch, orderMode: comparison.orderMode,
+        issues: comparison.issues, actualTypes: comparison.typesMatch ? undefined : comparison.actualTypes,
+        sample: comparison.sample }));
+      if (!comparison.matches) failures.push(id);
     }
     if (failures.length) {
       console.error(`Query errors: ${failures.join(", ")}`);

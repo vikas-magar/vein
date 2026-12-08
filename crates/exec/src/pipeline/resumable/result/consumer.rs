@@ -51,6 +51,9 @@ impl ResultConsumer {
     pub fn close(&mut self) { self.core.terminate(Terminal::Closed, None); }
     /// Cancels delivery and wakes every producer/consumer subscription.
     pub fn cancel(&mut self) { self.core.terminate(Terminal::Cancelled, None); }
+
+    /// Completes an internally drained task buffer without closing its query scope.
+    pub(crate) fn finish_delivery(&mut self) -> Result<()> { self.core.close_after_drain() }
 }
 
 impl Drop for ResultConsumer {

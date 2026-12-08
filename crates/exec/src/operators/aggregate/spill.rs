@@ -36,10 +36,14 @@ const SPILL_RECORD_BATCH_SIZE: usize = super::AGGREGATE_BATCH_ROWS.get() / 16;
 const SPILL_WORKSPACE_BUDGET_DIVISOR: usize = 16;
 
 mod batch_memory;
+mod batch_cursor;
 mod decimal_key_builder;
 mod encode;
 mod keys;
 mod partition;
+mod config;
+pub(in crate::operators::aggregate) use batch_cursor::AggregateSpillBatchCursor;
+pub(in crate::operators::aggregate) use config::AggregateSpillExecutionConfig;
 pub(in crate::operators::aggregate) use partition::AggregatePartitionCursor;
 mod reader;
 mod schema;

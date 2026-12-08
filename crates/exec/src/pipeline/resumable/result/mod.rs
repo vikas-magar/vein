@@ -18,6 +18,7 @@ mod terminal;
 mod metrics;
 mod sink;
 mod query;
+mod compaction;
 
 use crate::memory::{MemoryReservation, QueryMemoryTracker};
 use crate::pipeline::DataChunkView;
@@ -32,7 +33,7 @@ pub use pending::PendingResult;
 pub use producer::ResultProducer;
 pub use wait::{ResultWait, ResultWaitGuard, ResultWaitRegistrar};
 pub use metrics::{ResultBufferMetrics, result_batch_footprint};
-pub use sink::ResultSink;
+pub use sink::{ResultPipelineState, ResultSink};
 
 /// Explicit output arrival policy; this does not sort rows or compare SQL keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

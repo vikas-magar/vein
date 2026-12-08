@@ -6,7 +6,6 @@
 mod array;
 
 use std::mem::size_of;
-use common::time::Instant;
 
 use common::Result;
 use error::VeinError;
@@ -24,24 +23,23 @@ pub(super) struct ChunkKeys {
 }
 
 impl ChunkKeys {
-    pub(super) fn resolve_view(
-        keys: &JoinKeys,
-        view: &DataChunkView,
-    ) -> Result<(Self, u64)> {
-        let started = Instant::now();
+    pub(super) fn resolve_view(keys: &JoinKeys, view: &DataChunkView) -> Result<Self> {
         let columns = keys
             .columns
             .iter()
             .map(|&column| KeyArray::resolve(column, view.source_arrays_for_column(column)?))
             .collect::<Result<Vec<_>>>()?;
+        Ok(Self { columns, source_columns: keys.columns.clone() })
+    }
+
+    pub(super) fn resolve_view_timed(
+        keys: &JoinKeys,
+        view: &DataChunkView,
+    ) -> Result<(Self, u64)> {
+        let started = common::time::Instant::now();
+        let resolved = Self::resolve_view(keys, view)?;
         let elapsed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        Ok((
-            Self {
-                columns,
-                source_columns: keys.columns.clone(),
-            },
-            elapsed,
-        ))
+        Ok((resolved, elapsed))
     }
 
     fn source_location(

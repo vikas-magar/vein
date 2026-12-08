@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { WorkspaceSession } from "./session";
+import { DEFAULT_S3_SAMPLE, type WorkspaceSession } from "./session";
 import type { WorkspaceLayout } from "../layout/controller";
 import { useOutputNavigation } from "./output-navigation";
 
@@ -14,7 +14,20 @@ export function useWorkspaceActions(session: WorkspaceSession, layout: Workspace
     if (!session.documents.get(id)?.text.trim() || ["running", "loading"].includes(session.snapshot.phase)) return;
     layout.selectDocument(id);
     layout.showResults();
-    if (!session.run(id, query, statementNumber)) { pending.current = { id, query, statementNumber }; input.current?.click(); }
+    if (!session.run(id, query, statementNumber)) {
+      pending.current = { id, query, statementNumber };
+      subscription.current?.();
+      subscription.current = session.subscribe(() => {
+        if (session.snapshot.phase === "ready") {
+          subscription.current?.(); subscription.current = null;
+          const requested = pending.current; pending.current = null;
+          if (requested) session.run(requested.id, requested.query, requested.statementNumber);
+        } else if (session.snapshot.phase === "error") {
+          subscription.current?.(); subscription.current = null; pending.current = null;
+        }
+      });
+      session.loadS3Sample(DEFAULT_S3_SAMPLE);
+    }
   }, [session, layout]);
   useEffect(() => {
     const element = input.current;

@@ -108,3 +108,18 @@ fn reserve_allocates_capacity_without_inserting_entries() {
     assert_eq!(index.entries.len(), 0);
     assert!(index.entries.capacity() >= 4096);
 }
+
+#[test]
+fn production_probe_path_skips_diagnostic_counters() {
+    let mut index = GroupIndex::default();
+    let mut slots = Vec::new();
+    let metrics = index.resolve_rows_with_metrics(&[17, 17], &mut slots, false, |row, existing| {
+        Ok(existing.map_or(ProbeResolution::Insert(row), ProbeResolution::Match))
+    }).expect("resolve without diagnostics");
+
+    assert_eq!(slots, [0, 0]);
+    assert_eq!(index.len(), 1);
+    assert_eq!(metrics.candidate_checks, 0);
+    assert_eq!(metrics.capacity_growth_events, 0);
+    assert_eq!(metrics.entries_ns, 0);
+}

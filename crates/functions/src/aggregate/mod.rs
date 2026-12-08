@@ -1,10 +1,43 @@
 mod kernel;
 mod builtin;
 
-use serde::{Deserialize, Serialize};
 use error::{Result, VeinError};
+use serde::{Deserialize, Serialize};
 
 pub use kernel::{AggregateAccumulator, AggregateFunction};
+
+/// Declares how a partial aggregate behaves when join multiplicity repeats it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AggregateMultiplicity {
+    /// Each repeated input row contributes the partial value once per match.
+    Linear,
+}
+
+/// Describes a registered aggregate's semantics-preserving partial/final pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AggregateDecomposition {
+    /// Aggregate used to compute each partial group state.
+    pub partial_function: String,
+    /// Type emitted by the partial aggregate.
+    pub partial_result_type: types::VeinDataType,
+    /// Aggregate used to combine partial states.
+    pub combine_function: String,
+    /// Type emitted before conversion to the requested final type.
+    pub combine_result_type: types::VeinDataType,
+    /// Repetition behavior certified for double-eager join aggregation.
+    pub multiplicity: AggregateMultiplicity,
+}
+
+/// Resolves partial-aggregation capabilities from the active function catalog.
+pub trait AggregateDecompositionProvider: Send + Sync {
+    /// Returns a decomposition only when the registered kernel guarantees equivalent results.
+    fn decomposition(
+        &self,
+        name: &str,
+        argument_types: &[types::VeinDataType],
+        result_type: &types::VeinDataType,
+    ) -> Option<AggregateDecomposition>;
+}
 
 /// Aggregate operation interpreted by the executor's typed state engine.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

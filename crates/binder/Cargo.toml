@@ -13,6 +13,7 @@ error = { path = "../error" }
 parser = { path = "../parser" }
 types = { path = "../types" }
 functions = { path = "../functions" }
+storage = { path = "../storage", default-features = false }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 

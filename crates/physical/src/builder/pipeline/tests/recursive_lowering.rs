@@ -52,13 +52,14 @@ fn builds_recursive_sort_and_limit_nodes_without_duplicate_task_windows() {
             panic!("canonical plan must have a sink root");
         };
         match (&plan, &input.operator) {
-            (LogicalPlan::Limit { .. }, PhysicalPlanOperator::Limit { input, .. }) => {
-                assert!(matches!(input.operator, PhysicalPlanOperator::Sort { .. }));
+            (LogicalPlan::Limit { .. }, PhysicalPlanOperator::Sort { input, plan, .. }) => {
+                assert_eq!(plan.limit, Some(common::protocol::LimitSpec { offset: 1, count: 2 }));
+                assert!(matches!(input.operator, PhysicalPlanOperator::Join { .. }));
             }
             (LogicalPlan::Sort { .. }, PhysicalPlanOperator::Sort { input, .. }) => {
                 assert!(matches!(input.operator, PhysicalPlanOperator::Limit { .. }));
             }
-            _ => panic!("root operator order must be preserved by recursive plan"),
+            _ => panic!("Top-N fusion must preserve the ordered limit boundary"),
         }
     }
 }

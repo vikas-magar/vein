@@ -15,8 +15,9 @@ pub trait CheckpointCostModel: Send + Sync {
     fn allows(&self, candidate: CheckpointWork, sibling: CheckpointWork) -> bool;
 }
 
-/// Measures an input only when neither its read work nor retained population
-/// exceeds its sibling. It never turns missing metrics into a cheap zero cost.
+/// Measures an input only when its work and retained population are bounded by
+/// the sibling. If the sibling output estimate is unavailable, its known input
+/// work remains a usable comparison. Missing candidate metrics are never zero.
 #[derive(Debug, Default)]
 pub struct InputDominanceCost;
 
@@ -24,8 +25,16 @@ impl CheckpointCostModel for InputDominanceCost {
     fn allows(&self, candidate: CheckpointWork, sibling: CheckpointWork) -> bool {
         if candidate.input_rows == Some(0) { return true; }
         candidate.input_rows.zip(sibling.input_rows).is_some_and(|(a, b)| a <= b)
-            && candidate.output_rows.zip(sibling.output_rows).is_some_and(|(a, b)| {
-                a.is_finite() && b.is_finite() && a >= 0.0 && b >= 0.0 && a <= b
-            })
+            && retained_rows_are_bounded(candidate.output_rows, sibling)
+    }
+}
+
+fn retained_rows_are_bounded(candidate: Option<f64>, sibling: CheckpointWork) -> bool {
+    let Some(candidate) = candidate.filter(|rows| rows.is_finite() && *rows >= 0.0) else {
+        return false;
+    };
+    match sibling.output_rows {
+        Some(output) => output.is_finite() && output >= 0.0 && candidate <= output,
+        None => sibling.input_rows.is_some_and(|input| candidate <= input as f64),
     }
 }

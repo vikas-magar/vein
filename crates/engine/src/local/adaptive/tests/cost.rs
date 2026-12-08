@@ -16,6 +16,19 @@ fn checkpoint_cost_rejects_missing_invalid_or_dominated_measurements() {
 }
 
 #[test]
+fn checkpoint_cost_uses_known_sibling_input_when_its_output_is_unknown() {
+    let model = InputDominanceCost;
+    let candidate = CheckpointWork { input_rows: Some(100), output_rows: Some(80.0) };
+    let grouped_input = CheckpointWork { input_rows: Some(1_000), output_rows: None };
+
+    assert!(model.allows(candidate, grouped_input));
+    assert!(!model.allows(
+        CheckpointWork { input_rows: Some(100), output_rows: None },
+        grouped_input,
+    ));
+}
+
+#[test]
 fn expensive_parent_does_not_hide_an_inexpensive_feedback_candidate() {
     let subtree = join(scan("large", 1_000_000), scan("tiny", 25));
     let mut known = scan("known", 1);

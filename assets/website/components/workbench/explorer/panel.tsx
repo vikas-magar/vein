@@ -32,7 +32,7 @@ export default function ExplorerPanel({ mode }: { mode: "explorer" | "examples" 
         <p>Select the directory containing your Parquet table folders. Files stay on your device.</p>
         <Button className="ide-primary" onPress={openDirectory}>Open data directory</Button></div>)}
       {mode === "examples" && <>
-        <div className="ide-source-heading">TPC-H · Q1–Q22</div>
+        <div className="ide-source-heading">TPC-H and SQL storage examples</div>
         {examples.filter(item => `${item.id} ${item.title}`.toLowerCase().includes(search)).map(item =>
           <Button key={item.id} className="ide-example" onPress={() => layout.open(`${item.id}.vein`, item.query, `example:${item.id}`)}>
             <span>{item.id}</span><div>{item.title}<small>Vein Pipe</small></div><Icon name="arrow" size={12} />

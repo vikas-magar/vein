@@ -5,7 +5,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use common::Result;
 use common::cancellation::CancellationToken;
-use common::identifiers::{IntermediateSourceId, QueryId};
 use common::protocol::ExecuteTask;
 use error::VeinError;
 
@@ -62,23 +61,6 @@ pub trait TaskExecutor: Send + Sync {
         resources: Arc<QueryExecutionResources>,
     ) -> Result<checkpoint::CheckpointTaskResult>;
 
-    /// Make a sealed query-local relation available to a later physical fragment.
-    ///
-    /// The returned guard owns the registration and removes it when dropped.
-    /// Custom executors may leave this unsupported until they implement runtime
-    /// source resolution.
-    fn register_intermediate_source(
-        &self,
-        _query_id: QueryId,
-        _source_id: IntermediateSourceId,
-        _relation: checkpoint::IntermediateRelation,
-    ) -> Result<checkpoint::IntermediateSourceRegistration> {
-        Err(VeinError::unsupported(
-            "executor does not support query-local intermediate sources",
-            None,
-        ))
-    }
-
     /// Stream client views using the query-wide memory and spill budget.
     async fn execute_streaming_with_resources(
         &self,
@@ -89,21 +71,12 @@ pub trait TaskExecutor: Send + Sync {
 
     /// Execute a task while forwarding canonical views through a bounded channel.
     ///
-    /// The default adapter preserves compatibility for custom executors; the
-    /// default executor overrides this to avoid retaining the complete output.
+    /// Implementations must deliver batches incrementally. Collecting the full
+    /// result before forwarding would violate the streaming contract.
     async fn execute_streaming(
         &self,
         task: &ExecuteTask,
         cancel: CancellationToken,
         output: flume::Sender<DataChunkView>,
-    ) -> Result<TaskResult> {
-        let mut result = self.execute(task, cancel).await?;
-        for batch in result.output.drain(..) {
-            output
-                .send_async(batch)
-                .await
-                .map_err(|e| VeinError::internal(format!("task output channel closed: {e}")))?;
-        }
-        Ok(result)
-    }
+    ) -> Result<TaskResult>;
 }

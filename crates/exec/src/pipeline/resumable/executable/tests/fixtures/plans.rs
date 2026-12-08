@@ -59,7 +59,7 @@ pub(in crate::pipeline::resumable::executable::tests) fn sort(input: Arc<Physica
     node(Arc::clone(&input.output_schema), PhysicalPlanOperator::Sort {
         output_columns: input.output_schema.fields.len() as u32,
         input,
-        plan: SortPlan { keys },
+        plan: SortPlan { keys, limit: None },
         key_program: None,
     })
 }

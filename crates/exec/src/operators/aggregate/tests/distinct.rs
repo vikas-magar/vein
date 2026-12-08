@@ -137,30 +137,3 @@ async fn count_distinct_spills_and_merges_exact_unique_pairs_within_budget() {
     assert_eq!(counts.len(), 67);
     assert!(counts.values().all(|count| *count == 13));
 }
-
-#[tokio::test]
-async fn worker_local_distinct_states_deduplicate_again_during_fan_in() {
-    let tracker = QueryMemoryTracker::unlimited(
-        common::cancellation::CancellationToken::new(),
-    );
-    let (aggregate, mut canonical) =
-        shared_with_memory_tracker(distinct_plan(None), tracker).expect("create aggregate");
-    let workers = (0..2)
-        .map(|_| canonical.fork_local().unwrap().unwrap())
-        .collect::<Vec<_>>();
-    for (mut worker, values) in workers.into_iter().zip([vec![7, 7], vec![7, 9]]) {
-        worker
-            .push(crate::pipeline::test_support::dense_view(vec![
-                Arc::new(Int64Array::from(vec![1, 1])) as ArrayRef,
-                Arc::new(Int64Array::from(values)) as ArrayRef,
-            ]))
-            .await.expect("accumulate worker-local distinct values");
-        worker
-            .combine_local(canonical.as_mut())
-            .expect("combine worker-local distinct state");
-    }
-
-    let output = aggregate.lock().unwrap().finish().await.expect("finish fan-in");
-    let count = materialized_column::<Int64Array>(&output[0], 1);
-    assert_eq!(count.value(0), 2);
-}

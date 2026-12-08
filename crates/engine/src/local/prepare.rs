@@ -13,6 +13,9 @@ use super::adaptive;
 use super::query::query_statistics_context;
 use super::{LocalQuery, LocalQueryEngine};
 
+mod statement;
+pub use statement::PreparedStatement;
+
 impl LocalQueryEngine {
     /// Parses, binds, optimizes, and plans a Pipe query for configured execution.
     pub async fn prepare(&self, query: &str) -> Result<LocalQuery> {
@@ -40,6 +43,17 @@ impl LocalQueryEngine {
             .parse_statement()
             .map_err(|error| VeinError::planning(format!("query parse failed: {error}"), None))?;
         let parse_us = parse_started.elapsed().as_micros() as u64;
+
+        self.prepare_parsed_with_request_id(statement, request_id, prepare_started, parse_us).await
+    }
+
+    pub(super) async fn prepare_parsed_with_request_id(
+        &self,
+        statement: parser::ast::query::QueryNode<'_>,
+        request_id: RequestId,
+        prepare_started: Instant,
+        parse_us: u64,
+    ) -> Result<LocalQuery> {
 
         let bind_started = Instant::now();
         let bound = self.binder.bind_with_catalog_revision(&statement).await?;

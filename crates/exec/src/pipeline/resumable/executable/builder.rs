@@ -1,5 +1,6 @@
 use super::super::prepared::CanonicalPlanIndex;
 use super::super::{OperatorCapabilities, OperatorFactoryRegistry, OperatorMetadata, OperatorNodeId, ParallelismCapability, PreparedExtensionPlan};
+use super::OperatorPreparationContext;
 use super::{ExecutablePipeline, ExecutableStage, PipelineOperatorProvider, PipelineOperatorState, ResolvedPipelineProperties};
 use common::protocol::pipeline_graph::PipelinePhase;
 use common::protocol::{DerivedPipelineGraph, PhysicalPlan, PhysicalPlanNode, PipelineId};
@@ -16,7 +17,7 @@ pub(super) struct NodeBinding {
 /// Prepared source/operator/sink sequences sharing the canonical derived graph.
 pub struct ExecutablePipelinePlan {
     graph: DerivedPipelineGraph,
-    index: CanonicalPlanIndex,
+    index: Arc<CanonicalPlanIndex>,
     pipelines: Vec<Arc<ExecutablePipeline>>,
     order: Vec<PipelineId>,
     properties: HashMap<OperatorNodeId, ResolvedPipelineProperties>,
@@ -29,9 +30,29 @@ impl ExecutablePipelinePlan {
         registry: &OperatorFactoryRegistry,
         provider: &P,
     ) -> Result<Self> {
+        Self::prepare_inner(plan, registry, provider, None)
+    }
+
+    /// Prepares built-in states that require query-owned memory, spill or cancellation resources.
+    pub fn prepare_with_context<P: PipelineOperatorProvider + ?Sized>(
+        plan: &PhysicalPlan,
+        registry: &OperatorFactoryRegistry,
+        provider: &P,
+        context: &OperatorPreparationContext,
+    ) -> Result<Self> {
+        Self::prepare_inner(plan, registry, provider, Some(context))
+    }
+
+    fn prepare_inner<P: PipelineOperatorProvider + ?Sized>(
+        plan: &PhysicalPlan,
+        registry: &OperatorFactoryRegistry,
+        provider: &P,
+        context: Option<&OperatorPreparationContext>,
+    ) -> Result<Self> {
         let parts = PreparedExtensionPlan::prepare(plan, registry)?.into_parts();
         let graph = parts.graph;
-        let index = parts.index;
+        let index = Arc::new(parts.index);
+        let plan_context = context.map(|context| context.for_plan(Arc::clone(&index)));
         let mut extensions = parts.operators;
         let definitions = graph.pipelines().iter().map(|pipeline| pipeline.stages())
             .collect::<Result<Vec<_>>>()?;
@@ -50,7 +71,10 @@ impl ExecutablePipelinePlan {
             let metadata = Arc::new(index.metadata(node)?);
             let state: Arc<dyn PipelineOperatorState> = match extensions.remove(&id) {
                 Some(state) => state,
-                None => provider.prepare(node, Arc::clone(&metadata), phases)?,
+                None => match plan_context.as_ref() {
+                    Some(context) => provider.prepare_with_context(node, Arc::clone(&metadata), phases, context)?,
+                    None => provider.prepare(node, Arc::clone(&metadata), phases)?,
+                },
             };
             let mut capabilities = HashMap::with_capacity(phases.len());
             for &phase in phases {
@@ -72,7 +96,12 @@ impl ExecutablePipelinePlan {
                     capabilities.parallelism = ParallelismCapability::Serial;
                 }
                 parallelism = combined_parallelism(parallelism, capabilities.parallelism);
-                stages.push(ExecutableStage { definition, state: Arc::clone(&binding.state), capabilities });
+                stages.push(ExecutableStage {
+                    node_id: binding.metadata.node,
+                    definition,
+                    state: Arc::clone(&binding.state),
+                    capabilities,
+                });
             }
             pipelines.push(Arc::new(ExecutablePipeline { id: pipeline.id, stages: stages.into(), parallelism }));
         }
@@ -100,6 +129,7 @@ fn combined_parallelism(left: ParallelismCapability, right: ParallelismCapabilit
     use ParallelismCapability::*;
     match (left, right) {
         (Serial, _) | (_, Serial) => Serial,
+        (SerialWithCombine, _) | (_, SerialWithCombine) => SerialWithCombine,
         (CombineLocalState, _) | (_, CombineLocalState) => CombineLocalState,
         _ => Independent,
     }

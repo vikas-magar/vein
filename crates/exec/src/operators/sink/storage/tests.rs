@@ -3,25 +3,50 @@ use arrow::array::{Array, ArrayRef, Int64Array};
 use arrow::datatypes::{DataType, Field, Schema};
 use common::arrow::SelectionVector;
 
-#[derive(Clone)]
 struct RecordingTransaction {
     views: Arc<Mutex<Vec<DataChunkView>>>,
     report: MaterializationReport,
+    rows: u64,
+    counters: Arc<TransactionCounters>,
+    fail_write: bool,
+    fail_commit: bool,
+}
+
+#[derive(Default)]
+struct TransactionCounters {
+    writes: std::sync::atomic::AtomicUsize,
+    commits: std::sync::atomic::AtomicUsize,
+    drops: std::sync::atomic::AtomicUsize,
+}
+
+impl Drop for RecordingTransaction {
+    fn drop(&mut self) {
+        self.counters.drops.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl WriteTransaction for RecordingTransaction {
     fn write_view(&mut self, view: &DataChunkView) -> Result<MaterializationReport> {
+        self.counters.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.fail_write {
+            return Err(VeinError::internal("test write failure"));
+        }
         self.views
             .lock()
             .map_err(|_| VeinError::internal("recording transaction mutex poisoned"))?
             .push(view.clone());
+        self.rows += view.num_rows() as u64;
         Ok(self.report)
     }
 
     fn commit(self: Box<Self>) -> Result<WriteReceipt> {
+        self.counters.commits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.fail_commit {
+            return Err(VeinError::internal("test commit failure"));
+        }
         Ok(WriteReceipt {
             destination: "test".to_string(),
-            row_count: 0,
+            row_count: self.rows,
         })
     }
 }
@@ -62,11 +87,15 @@ async fn write_sink_forwards_sparse_view_without_copying_payloads() {
     let transaction = RecordingTransaction {
         views: Arc::clone(&views),
         report,
+        rows: 0,
+        counters: Arc::new(TransactionCounters::default()),
+        fail_write: false,
+        fail_commit: false,
     };
     let mut sink = write_sink(false, Some(Box::new(transaction)));
     let selected = view(&source, SelectionVector::new_sparse(vec![3, 1]));
 
-    sink.push(selected).await.expect("forward selected view");
+    sink.write_view_sync(&selected).expect("forward selected view");
 
     assert_eq!(sink.row_count(), 2);
     assert_eq!(sink.batches_written, 1);
@@ -88,6 +117,9 @@ async fn write_sink_forwards_sparse_view_without_copying_payloads() {
     }
 }
 
+#[path = "tests/resumable.rs"]
+mod resumable;
+
 #[tokio::test]
 async fn write_sink_validates_nullability_on_selected_rows() {
     let source: ArrayRef = Arc::new(Int64Array::from(vec![Some(10), None]));
@@ -104,7 +136,7 @@ async fn write_sink_skips_empty_views_without_opening_a_transaction() {
     let empty = view(&source, SelectionVector::new_sparse(Vec::new()));
     let mut sink = write_sink(false, None);
 
-    sink.push(empty).await.expect("empty view is a no-op");
+    sink.write_view_sync(&empty).expect("empty view is a no-op");
 
     assert_eq!(sink.row_count(), 0);
     assert_eq!(sink.batches_written, 0);

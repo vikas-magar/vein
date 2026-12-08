@@ -54,6 +54,7 @@ fn setup() -> (Schema, SchemaDescriptor, VeinSchema, ScanPredicate, Arc<Function
     };
     let pushdown = ScanPredicate {
         predicate_count: 2,
+        estimated_pass_fraction: None,
         stages: vec![stage.clone(), stage],
         statistics: Vec::new(),
     };

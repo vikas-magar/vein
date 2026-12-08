@@ -1,5 +1,6 @@
 //! Zero-copy selection operations for reference-backed views.
 
+use arrow::array::{Array, BooleanArray};
 use common::Result;
 use common::arrow::SelectionVector;
 use error::VeinError;
@@ -9,6 +10,38 @@ use std::collections::HashSet;
 use std::mem::size_of;
 
 impl DataChunkView {
+    /// Filters active logical rows while retaining the same Arrow arrays.
+    ///
+    /// NULL mask entries follow WHERE semantics and are rejected. The only
+    /// allocation is the compact physical-row selection when rows are removed.
+    pub fn filter_by_mask(self, mask: &BooleanArray) -> Result<Self> {
+        if mask.len() != self.num_rows() {
+            return Err(VeinError::internal(format!(
+                "view filter mask has {} rows, but the view has {}",
+                mask.len(), self.num_rows()
+            )));
+        }
+        let selected_count = (0..mask.len())
+            .filter(|&row| mask.is_valid(row) && mask.value(row))
+            .count();
+        if selected_count == mask.len() {
+            return Ok(self);
+        }
+        let mut selected = Vec::new();
+        selected.try_reserve_exact(selected_count).map_err(|error| {
+            VeinError::internal(format!("cannot reserve filtered view selection: {error}"))
+        })?;
+        for logical in 0..mask.len() {
+            if mask.is_valid(logical) && mask.value(logical) {
+                let physical = self.selection.get_index(logical);
+                selected.push(u32::try_from(physical).map_err(|_| {
+                    VeinError::internal("filtered view row exceeds selection index capacity")
+                })?);
+            }
+        }
+        self.into_selection(SelectionVector::new_sparse(selected))
+    }
+
     /// Estimated owned metadata bytes, including full retained row maps and selections.
     /// Shared row maps are counted once within this view. This excludes shared
     /// schema metadata, Arrow payloads, allocator headers and allocator rounding.

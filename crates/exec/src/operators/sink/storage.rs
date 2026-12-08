@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 use arrow::ipc::reader::StreamReader;
 use common::Result;
 use common::protocol::StorageTarget;
-use error::VeinError;
 use common::time::Instant;
+use error::VeinError;
 use tracing::info;
 
-use crate::pipeline::{DataChunkView, MaterializationReport, PipelineNode, Sink};
+use crate::pipeline::{DataChunkView, MaterializationReport};
 
 /// Summary returned only after a storage transaction is committed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,10 @@ pub trait WriteTransaction: Send {
     /// its storage format and reports materialization performed at that edge.
     fn write_view(&mut self, view: &DataChunkView) -> Result<MaterializationReport>;
     /// Atomically publish the staged write and return its committed receipt.
+    ///
+    /// This consumes the transaction, so the commit operation cannot be retried
+    /// through the same handle. Dropping a transaction before commit must abort
+    /// its unpublished work and release temporary resources.
     fn commit(self: Box<Self>) -> Result<WriteReceipt>;
 }
 
@@ -89,33 +93,33 @@ impl WriteSink {
         view.validate_schema(&self.expected_schema)?;
         Ok(())
     }
-}
 
-#[async_trait::async_trait]
-impl PipelineNode for WriteSink {
-    async fn push(&mut self, view: DataChunkView) -> Result<()> {
+    pub(crate) fn write_view_sync(&mut self, view: &DataChunkView) -> Result<()> {
         if view.is_empty() {
             return Ok(());
         }
-        self.validate_view(&view)?;
-        let rows_written = self.rows_written.checked_add(view.num_rows() as u64)
+        self.validate_view(view)?;
+        let rows = u64::try_from(view.num_rows())
+            .map_err(|_| VeinError::internal("storage batch row count exceeds u64"))?;
+        let rows_written = self.rows_written.checked_add(rows)
             .ok_or_else(|| VeinError::internal("storage row count overflow"))?;
+        let transaction = self.transaction.take()
+            .ok_or_else(|| VeinError::internal("storage transaction already completed"))?;
         let started = Instant::now();
-        let report = self.transaction.as_ref()
-            .ok_or_else(|| VeinError::internal("storage transaction already completed"))?
-            .lock()
+        let report = transaction.lock()
             .map_err(|_| VeinError::internal("storage transaction mutex poisoned"))?
-            .write_view(&view)?;
+            .write_view(view)?;
+        self.transaction = Some(transaction);
         self.rows_written = rows_written;
         self.batches_written = self.batches_written.saturating_add(1);
-        self.write_us = self
-            .write_us
-            .saturating_add(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
+        self.write_us = self.write_us.saturating_add(
+            u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
+        );
         self.materialization.accumulate(report);
         Ok(())
     }
 
-    async fn flush(&mut self) -> Result<()> {
+    pub(crate) fn finish_write_sync(&mut self) -> Result<()> {
         if self.receipt.is_none() {
             let transaction = self.transaction.take()
                 .ok_or_else(|| VeinError::internal("storage transaction already completed"))?;
@@ -137,14 +141,12 @@ impl PipelineNode for WriteSink {
         );
         Ok(())
     }
-}
 
-impl Sink for WriteSink {
-    fn row_count(&self) -> u64 {
+    pub(crate) fn row_count(&self) -> u64 {
         self.rows_written
     }
 
-    fn write_receipt(&self) -> Option<&WriteReceipt> {
+    pub(crate) fn write_receipt(&self) -> Option<&WriteReceipt> {
         self.receipt.as_ref()
     }
 }

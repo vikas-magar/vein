@@ -57,6 +57,7 @@ fn canonical_physical_plan_round_trips_every_operator_node() {
                 ascending: true,
                 nulls_first: false,
             }],
+            limit: None,
         },
         key_program: None,
         output_columns: 1,

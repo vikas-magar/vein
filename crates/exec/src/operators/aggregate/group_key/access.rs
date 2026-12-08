@@ -18,7 +18,7 @@ impl GroupKeyColumn {
             Self::Decimal256(values) => values.len(),
             Self::Utf8(values) => values.len(),
             Self::DictionaryUtf8(keys, _) => keys.len(),
-            Self::View(view) => view.num_rows(),
+            Self::View(view) => view.len(),
         }
     }
 
@@ -39,9 +39,16 @@ impl GroupKeyColumn {
             return Err(VeinError::internal("aggregate key row is outside its key column"));
         }
         match self {
-            Self::View(view) => Ok(view
-                .resolve(0, row)?
-                .map(|(array, source_row)| (Arc::clone(array), source_row))),
+            Self::View(view) => {
+                let Some((source, source_row)) = view.source_row(row)? else {
+                    return Ok(None);
+                };
+                let array = view
+                    .source_arrays_for_column(0)?
+                    .get(source)
+                    .ok_or_else(|| VeinError::internal("aggregate key source row is out of bounds"))?;
+                Ok(Some((Arc::clone(array), source_row)))
+            }
             _ => Ok(Some((self.array_ref(), row))),
         }
     }
@@ -59,7 +66,7 @@ impl GroupKeyColumn {
                 "grouping by {data_type:?} is not supported yet"
             )));
         }
-        Ok(Self::View(view))
+        Ok(Self::View(super::view::ViewKeyColumn::new(view)?))
     }
 
     pub(in crate::operators::aggregate) fn new(array: &ArrayRef) -> Result<Self> {

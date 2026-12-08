@@ -18,6 +18,7 @@ mod with;
 mod tpch;
 
 use crate::ast::query::{Query, QueryNode};
+use crate::connection::ConnectionStatement;
 use crate::token::{Lexer, Span, SpannedToken, TokenKind};
 use std::borrow::Cow;
 
@@ -34,7 +35,7 @@ pub(crate) mod test_utils;
 /// worker stacks while allowing legitimate deep expressions.
 const DEFAULT_RECURSION_LIMIT: usize = 512;
 
-/// A recursive-descent parser for pipe-syntax SQL queries.
+/// A recursive-descent parser for Pipe queries and SQL-managed connections.
 ///
 /// Lazily lexes the input, produces an AST, and verifies the whole input was
 /// consumed. Reusable across queries.
@@ -170,14 +171,15 @@ impl<'a> Parser<'a> {
 
     /// Parses a single statement from the input.
     ///
-    /// Supports `EXPLAIN <query>` (returning [`QueryNode::Explain`]) and
-    /// plain pipe queries (returning [`QueryNode::Plain`]). An `EXPLAIN`
-    /// query is planned but must not be executed.
+    /// Supports pipe queries, `EXPLAIN <query>`, and SQL-managed connection statements.
     ///
     /// # Errors
     ///
     /// Returns a parse error when the statement or its query is malformed.
     pub fn parse_statement(&mut self) -> Result<QueryNode<'a>, ParseError> {
+        if let Some(statement) = self.parse_connection_statement()? {
+            return Ok(QueryNode::Connection(statement));
+        }
         match self.peek().map(|t| &t.kind) {
             Ok(TokenKind::Explain) => {
                 self.next_token().ok();
@@ -190,6 +192,27 @@ impl<'a> Parser<'a> {
                 query: self.parse_query()?,
             }),
         }
+    }
+
+    /// Parses a connection statement from this parser's token stream, if present.
+    pub(crate) fn parse_connection_statement(
+        &mut self,
+    ) -> Result<Option<ConnectionStatement>, ParseError> {
+        let is_connection = match self.peek() {
+            Ok(token) => ["create", "show", "drop", "describe"]
+                .iter().any(|word| token.text.eq_ignore_ascii_case(word)),
+            Err(error) => return Err(error.clone()),
+        };
+        if !is_connection { return Ok(None); }
+
+        let mut tokens = Vec::new();
+        loop {
+            let token = self.next_token()?;
+            let is_eof = token.kind == TokenKind::EOF;
+            tokens.push(token);
+            if is_eof { break; }
+        }
+        crate::connection::parse_tokens(tokens).map(Some)
     }
 
     /// Parses a full query, failing if any input remains after the pipeline.
@@ -294,9 +317,19 @@ impl<'a> Parser<'a> {
                 }
             }
             TokenKind::String => self.parse_object_store_source()?,
+            TokenKind::At => self.parse_connection_source()?,
             _ => {
                 let first = self.expect_ident()?;
-                if let Ok(TokenKind::Dot) = self.peek().map(|t| &t.kind) {
+                if first.eq_ignore_ascii_case("files")
+                    && matches!(self.peek().map(|t| &t.kind), Ok(TokenKind::LParen))
+                {
+                    self.next_token()?;
+                    let (name, path) = self.parse_connection_reference()?;
+                    self.expect(TokenKind::RParen)?;
+                    crate::ast::query::TableSource::Files {
+                        name: Cow::Borrowed(name), path, alias: None,
+                    }
+                } else if let Ok(TokenKind::Dot) = self.peek().map(|t| &t.kind) {
                     // Qualified name (e.g. `a.b.c`): join the parts into an owned name
                     self.next_token()?; // consume '.'
                     let mut name = first.to_string();
@@ -335,6 +368,8 @@ impl<'a> Parser<'a> {
             match &mut source {
                 crate::ast::query::TableSource::Table { alias: a, .. }
                 | crate::ast::query::TableSource::ObjectStore { alias: a, .. }
+                | crate::ast::query::TableSource::Connection { alias: a, .. }
+                | crate::ast::query::TableSource::Files { alias: a, .. }
                 | crate::ast::query::TableSource::Subquery { alias: a, .. } => *a = Some(alias),
             }
         } else if let Ok(TokenKind::Ident | TokenKind::DoubleQuotedIdent) =
@@ -344,6 +379,8 @@ impl<'a> Parser<'a> {
             match &mut source {
                 crate::ast::query::TableSource::Table { alias: a, .. }
                 | crate::ast::query::TableSource::ObjectStore { alias: a, .. }
+                | crate::ast::query::TableSource::Connection { alias: a, .. }
+                | crate::ast::query::TableSource::Files { alias: a, .. }
                 | crate::ast::query::TableSource::Subquery { alias: a, .. } => *a = Some(alias),
             }
         }
@@ -360,39 +397,59 @@ impl<'a> Parser<'a> {
         } else {
             token.text
         };
-        let mut inline_options = Vec::new();
-        if let Ok(TokenKind::With) = self.peek().map(|token| &token.kind) {
-            self.next_token()?;
-            self.expect(TokenKind::LParen)?;
-            loop {
-                let key = self.expect_ident()?;
-                self.expect(TokenKind::Eq)?;
-                let option_token = self.next_token()?;
-                let value = match option_token.kind {
-                    TokenKind::String | TokenKind::DoubleQuotedIdent => {
-                        &option_token.text[1..option_token.text.len() - 1]
-                    }
-                    TokenKind::Ident | TokenKind::Number => option_token.text,
-                    _ => {
-                        return Err(ParseError::Unexpected {
-                            token: format!("{:?}", option_token.kind),
-                            span: option_token.span,
-                        });
-                    }
-                };
-                inline_options.push((key, value));
-                if !matches!(self.peek().map(|token| &token.kind), Ok(TokenKind::Comma)) {
-                    break;
-                }
-                self.next_token()?;
-            }
-            self.expect(TokenKind::RParen)?;
-        }
+        let inline_options = self.parse_inline_options()?;
         Ok(crate::ast::query::TableSource::ObjectStore {
             url,
             inline_options,
             alias: None,
         })
+    }
+
+    fn parse_connection_source(
+        &mut self,
+    ) -> Result<crate::ast::query::TableSource<'a>, ParseError> {
+        let (name, path) = self.parse_connection_reference()?;
+        let inline_options = self.parse_inline_options()?;
+        Ok(crate::ast::query::TableSource::Connection {
+            name: Cow::Borrowed(name), path, inline_options, alias: None,
+        })
+    }
+
+    fn parse_connection_reference(&mut self) -> Result<(&'a str, &'a str), ParseError> {
+        self.expect(TokenKind::At)?;
+        let name = self.expect_ident()?;
+        self.expect(TokenKind::LParen)?;
+        let path_token = self.expect(TokenKind::String)?;
+        let path = &path_token.text[1..path_token.text.len() - 1];
+        self.expect(TokenKind::RParen)?;
+        Ok((name, path))
+    }
+
+    fn parse_inline_options(&mut self) -> Result<Vec<(&'a str, &'a str)>, ParseError> {
+        let mut options = Vec::new();
+        if matches!(self.peek().map(|token| &token.kind), Ok(TokenKind::With)) {
+            self.next_token()?;
+            self.expect(TokenKind::LParen)?;
+            loop {
+                let key = self.expect_ident()?;
+                self.expect(TokenKind::Eq)?;
+                let token = self.next_token()?;
+                let value = match token.kind {
+                    TokenKind::String | TokenKind::DoubleQuotedIdent => {
+                        &token.text[1..token.text.len() - 1]
+                    }
+                    TokenKind::Ident | TokenKind::Number | TokenKind::True | TokenKind::False => token.text,
+                    _ => return Err(ParseError::Unexpected {
+                        token: format!("{:?}", token.kind), span: token.span,
+                    }),
+                };
+                options.push((key, value));
+                if !matches!(self.peek().map(|token| &token.kind), Ok(TokenKind::Comma)) { break; }
+                self.next_token()?;
+            }
+            self.expect(TokenKind::RParen)?;
+        }
+        Ok(options)
     }
 }
 
@@ -531,19 +588,19 @@ mod tests {
 
     #[test]
     fn test_reports_lexical_error_at_start() {
-        let err = parse_query("@ FROM t").expect_err("test should fail");
+        let err = parse_query("^ FROM t").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 
     #[test]
     fn test_reports_lexical_error_at_end() {
-        let err = parse_query("FROM t |> SELECT name @").expect_err("test should fail");
+        let err = parse_query("FROM t |> SELECT name ^").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 
     #[test]
     fn test_reports_lexical_error_after_trailing_semicolon() {
-        let err = parse_query("FROM t |> SELECT name; @").expect_err("test should fail");
+        let err = parse_query("FROM t |> SELECT name; ^").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 

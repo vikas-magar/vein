@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::operators::source::scan::ScanWorkerState;
-use crate::pipeline::{DataChunkView, PipelineNode, Sink, Source, Transform};
+use crate::pipeline::Source;
 use crate::runtime::filter::{
     ConservativeRuntimeFilterPolicy, RuntimeFilterDecisionPolicy, RuntimeFilterFactory,
     RuntimeFilterSet,
@@ -23,7 +23,7 @@ use functions::FunctionRegistry;
 pub trait ExecutorBuilder: Send + Sync {
     /// Builds downstream-free expression processing using the registered kernels.
     fn build_batch_processor(&self, _program: &Arc<ExpressionProgram>)
-        -> Result<Box<dyn crate::pipeline::resumable::BatchProcessor>> {
+                             -> Result<Box<dyn crate::pipeline::resumable::BatchProcessor>> {
         Err(common::VeinError::unsupported("batch expression processor is not configured", None))
     }
 
@@ -36,6 +36,17 @@ pub trait ExecutorBuilder: Send + Sync {
     ) -> Result<Arc<dyn crate::pipeline::resumable::executable::PipelineOperatorState>> {
         Err(common::VeinError::unsupported(format!(
             "resumable phases are not yet provided for '{}'", node.operator.data_flow().operator), None))
+    }
+
+    /// Binds a resumable built-in operator with query-scoped resource ownership.
+    fn prepare_pipeline_operator_with_context(
+        &self,
+        node: &Arc<common::protocol::PhysicalPlanNode>,
+        metadata: Arc<crate::pipeline::resumable::OperatorMetadata>,
+        phases: &[common::protocol::pipeline_graph::PipelinePhase],
+        _context: &crate::pipeline::resumable::executable::OperatorPreparationContext,
+    ) -> Result<Arc<dyn crate::pipeline::resumable::executable::PipelineOperatorState>> {
+        self.prepare_pipeline_operator(node, metadata, phases)
     }
 
     /// Extension factories supplied by the embedding application at startup.
@@ -155,28 +166,12 @@ pub trait ExecutorBuilder: Send + Sync {
         Arc::new(ConservativeRuntimeFilterPolicy)
     }
 
-    /// Build an expression transform over reference-backed pipeline batches.
-    fn build_expression_executor(
-        &self,
-        program: &Arc<ExpressionProgram>,
-        next: Box<dyn PipelineNode>,
-    ) -> Result<Box<dyn Transform>>;
-
-    /// Build a sink from the task's [`DataSink`]. The sink is the terminal
-    /// stage; a sink that returns data (e.g. `DataSink::Client`) exposes it via
-    /// [`Sink::collect`].
-    fn build_sink(&self, sink: &DataSink) -> Result<Box<dyn Sink>>;
-
-    /// Build a sink that forwards client batches through a bounded output channel.
-    ///
-    /// Non-client sinks may use the regular sink implementation because their
-    /// results are persisted or discarded rather than returned to the client.
-    fn build_streaming_sink(
+    /// Creates a synchronous resumable terminal kernel for non-client sinks.
+    fn build_resumable_sink(
         &self,
         sink: &DataSink,
-        output: flume::Sender<DataChunkView>,
-    ) -> Result<Box<dyn Sink>> {
-        let _ = output;
-        self.build_sink(sink)
+    ) -> Result<Box<dyn crate::operators::sink::ResumableSinkKernel>> {
+        let _ = sink;
+        Err(common::VeinError::unsupported("resumable sink kernel is not configured", None))
     }
 }

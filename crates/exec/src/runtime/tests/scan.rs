@@ -1,5 +1,7 @@
 use super::*;
 
+mod failure;
+
 #[tokio::test]
 async fn multi_file_scan_uses_bounded_zero_copy_fan_in_on_current_thread_runtime() {
     let builder = Arc::new(MultiFileFeedBuilder::new());
@@ -79,17 +81,19 @@ async fn intermediate_physical_source_replays_registered_checkpoint_views() {
         Arc::clone(&arrow_schema),
         vec![Arc::new(arrow::array::Int64Array::from(vec![7, 11]))],
     )
-    .expect("valid checkpoint batch");
+        .expect("valid checkpoint batch");
     let memory = QueryMemoryTracker::new(1 << 20, CancellationToken::new());
     let relation = crate::runtime::checkpoint::IntermediateRelation::new(arrow_schema, memory);
-    let mut sink = relation.sink();
-    sink.push(crate::pipeline::arrow_adapter::from_record_batch(batch.clone()).unwrap())
-        .await.expect("retain checkpoint batch");
-    sink.flush().await.expect("seal checkpoint before execution");
+    use crate::operators::sink::ResumableSinkKernel;
+    let mut sink = crate::runtime::checkpoint::IntermediateRelationKernel::new(relation.clone());
+    sink.push_view(&crate::pipeline::arrow_adapter::from_record_batch(batch.clone()).unwrap())
+        .expect("retain checkpoint batch");
+    sink.finish().expect("seal checkpoint before execution");
 
     let source_id = common::identifiers::IntermediateSourceId::new();
-    let _registration = runner
-        .register_intermediate_source(task.query_id, source_id, relation)
+    let resources = runner.create_query_resources(&task, CancellationToken::new()).unwrap();
+    let _registration = resources
+        .register_intermediate_source(source_id, relation)
         .expect("register source for this query");
     let base = plan_node(
         Arc::clone(&schema),
@@ -130,7 +134,7 @@ async fn intermediate_physical_source_replays_registered_checkpoint_views() {
     task.plan = fragments.continuation;
 
     let result = runner
-        .execute(&task, CancellationToken::new())
+        .execute_with_resources(&task, Arc::clone(&resources))
         .await
         .expect("intermediate source should run as a normal pipeline input");
 
@@ -162,47 +166,4 @@ async fn intermediate_physical_source_replays_registered_checkpoint_views() {
         }),
         "checkpoint replay and view operators should retain the original Arrow array"
     );
-}
-
-#[tokio::test]
-async fn multi_file_worker_failure_is_returned_without_waiting_on_blocked_senders() {
-    let builder = Arc::new(MultiFileFeedBuilder::new());
-    let runner = DefaultTaskExecutor::new(builder);
-    let mut task = task();
-    let schema = int64_schema();
-    let input = plan_node(
-        Arc::clone(&schema),
-        PhysicalPlanOperator::Pipeline {
-            source: Arc::new(DataSource::File(FileScanTask {
-                files: vec![
-                    "1.parquet".into(),
-                    "invalid.parquet".into(),
-                    "2.parquet".into(),
-                ],
-                storage_metadata: Vec::new(),
-                data_file_format: DataFileFormatId::new("parquet"),
-                format_options: Vec::new(),
-                column_encoding_hints: Vec::new(),
-                byte_range: None,
-                scan_unit_range: None,
-                projected: Arc::clone(&schema),
-                pushdown: None,
-                task_id: TaskId::new(),
-                catalog_snapshot: None,
-                runtime_statistics: None,
-            })),
-            input_schema: Arc::clone(&schema),
-            program: Arc::new(ExpressionProgram::empty()),
-        },
-    );
-    task.plan = plan_with_input(&task, input);
-
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        runner.execute(&task, CancellationToken::new()),
-    )
-    .await
-    .expect("failed scan workers must not leave peers blocked")
-    .expect_err("an invalid source work item should fail the task");
-    assert!(result.to_string().contains("invalid value"));
 }

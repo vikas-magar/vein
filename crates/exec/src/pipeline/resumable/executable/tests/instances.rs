@@ -2,6 +2,17 @@ use super::super::ExecutablePipelinePlan;
 use super::fixtures::*;
 use crate::pipeline::resumable::{InputEvent, OperatorFactoryRegistry, OperatorStep};
 use common::protocol::pipeline_graph::PipelinePhase;
+use std::num::NonZeroUsize;
+
+#[test]
+fn worker_context_splits_resource_slots_without_oversubscription() {
+    use super::super::WorkerExecutionContext;
+    let shares = (0..3)
+        .map(|slot| WorkerExecutionContext::new(slot, NonZeroUsize::new(3).unwrap()).unwrap().share_count(8))
+        .collect::<Vec<_>>();
+    assert_eq!(shares, vec![3, 3, 2]);
+    assert_eq!(shares.iter().sum::<usize>(), 8);
+}
 
 #[test]
 fn worker_states_are_independent_and_combined_once_into_the_shared_owner() {

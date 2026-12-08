@@ -24,7 +24,10 @@ impl ResultProducer {
         }
         state.producers[self.id].busy = true;
         state.reserved += self.core.config.max_batch_bytes.get();
-        Ok(Admission::Ready(ResultPermit { core: Arc::clone(&self.core), producer: self.id, active: true }))
+        let permit = ResultPermit { core: Arc::clone(&self.core), producer: self.id, active: true };
+        drop(state);
+        self.core.record_buffer_snapshot();
+        Ok(Admission::Ready(permit))
     }
 
     /// Marks this ordinal complete; queued batches remain available to consumers.

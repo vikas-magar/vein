@@ -37,8 +37,7 @@ fn rebuilt_merge_bucket_bytes(left: &HashTable, right: &HashTable) -> usize {
 
 fn hashes_for_view(view: &DataChunkView, columns: Vec<usize>) -> Vec<u64> {
     let keys = ChunkKeys::resolve_view(&JoinKeys::new(columns), view)
-        .expect("resolve view join keys")
-        .0;
+        .expect("resolve view join keys");
     (0..view.num_rows())
         .filter_map(|row| {
             keys.hash_and_single_i64(row, view)
@@ -125,8 +124,7 @@ fn bloom_runtime_filter_declines_optional_allocation_when_budget_is_exhausted() 
 fn row_key_encoding_hashes_composite_values_and_skips_null_keys() {
     let single_i64_view = view(vec![Arc::new(Int64Array::from(vec![Some(3), None])) as ArrayRef]);
     let single_i64 = ChunkKeys::resolve_view(&JoinKeys::new(vec![0]), &single_i64_view)
-        .expect("resolve single Int64 key")
-        .0;
+        .expect("resolve single Int64 key");
     let expected_i64_hash = fnv1a(&3_i64.to_ne_bytes(), FNV_OFFSET);
     assert_eq!(
         single_i64.hash_and_single_i64(0, &single_i64_view).unwrap(),
@@ -140,8 +138,7 @@ fn row_key_encoding_hashes_composite_values_and_skips_null_keys() {
         Arc::new(StringArray::from(vec![Some("north"), None, Some("north")])) as ArrayRef,
     ]);
     let composite = ChunkKeys::resolve_view(&JoinKeys::new(vec![0, 1]), &composite_view)
-        .expect("resolve composite key")
-        .0;
+        .expect("resolve composite key");
     let expected_composite_hash = fnv1a(b"north", fnv1a(&3_i64.to_ne_bytes(), FNV_OFFSET));
     assert_eq!(
         composite.hash_and_single_i64(0, &composite_view).unwrap(),

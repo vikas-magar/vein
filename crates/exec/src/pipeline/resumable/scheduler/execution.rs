@@ -1,7 +1,8 @@
 use super::super::executor::{PipelineExecutor, PipelineStep};
-use super::{PipelineScheduler, SchedulerStep, WaitRegistrar};
 use super::lease::Lease;
+use super::{PipelineScheduler, SchedulerStep, WaitRegistrar};
 use common::Result;
+use common::time::Instant;
 use std::num::NonZeroUsize;
 
 impl<R: WaitRegistrar> PipelineScheduler<R> {
@@ -30,16 +31,33 @@ impl<R: WaitRegistrar> PipelineScheduler<R> {
 
     fn turn(&self, lease: &mut Lease<R::Registration>, budget: NonZeroUsize) -> Result<bool> {
         if lease.executor.is_none() {
-            lease.executor = Some(PipelineExecutor::new(lease.definition.create_worker()?));
+            let instance = lease.definition.create_worker_for_slot(
+                lease.worker_slot, lease.worker_count,
+            )?;
+            lease.executor = Some(PipelineExecutor::new_with_metrics(instance, lease.metrics.clone()));
         }
         let executor = lease.executor.as_mut().unwrap();
         if let Some(token) = lease.token.take() { executor.resume(&token)?; }
-        Ok(match executor.execute(budget)? {
+        let started = Instant::now();
+        let result = executor.execute(budget);
+        let compute_ns = started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        let yielded = matches!(&result, Ok(PipelineStep::Runnable));
+        if let Some(metrics) = &lease.metrics {
+            if metrics.turn(compute_ns, yielded) {
+                metrics.log_progress(if yielded { "yielded" } else { "advanced" });
+            }
+        }
+        Ok(match result? {
             PipelineStep::Runnable => lease.requeue(),
             PipelineStep::Finished => lease.complete(),
             PipelineStep::Blocked { token, reason } => {
+                let stage = token.stage();
                 lease.token = Some(token);
-                let Some(waker) = lease.begin_wait()? else { return Ok(false) };
+                let category = reason.category();
+                if let Some(metrics) = &lease.metrics {
+                    if metrics.block(stage, category) { metrics.log_blocked(stage, category); }
+                }
+                let Some(waker) = lease.begin_wait(stage, category)? else { return Ok(false) };
                 let registration = self.registrar.register(reason, waker)?;
                 lease.park(registration)
             }

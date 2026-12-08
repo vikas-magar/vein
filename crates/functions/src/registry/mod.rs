@@ -5,7 +5,8 @@ use arrow::datatypes::DataType;
 use error::{Result, VeinError};
 
 use crate::{
-    AggregateAccumulator, AggregateFunction, FunctionDefinition, FunctionImplementation,
+    AggregateAccumulator, AggregateDecomposition, AggregateDecompositionProvider,
+    AggregateFunction, FunctionDefinition, FunctionImplementation,
     FunctionInput, FunctionOutput, FunctionSignature,
 };
 
@@ -72,7 +73,7 @@ impl FunctionRegistry {
             ));
         };
         let inferred_type = function.return_type(argument_types)?;
-        if &inferred_type != expected_type {
+        if !function.accepts_result_type(argument_types, expected_type)? {
             return Err(VeinError::internal(format!(
                 "aggregate '{name}' inferred {inferred_type:?}, planned output is {expected_type:?}"
             )));
@@ -118,6 +119,25 @@ impl FunctionRegistry {
         let output = function.invoke(arguments, row_count, expected_type)?;
         output.validate(row_count, expected_type, arguments)?;
         Ok(output)
+    }
+}
+
+impl AggregateDecompositionProvider for FunctionRegistry {
+    fn decomposition(
+        &self,
+        name: &str,
+        argument_types: &[types::VeinDataType],
+        result_type: &types::VeinDataType,
+    ) -> Option<AggregateDecomposition> {
+        let partial = self.aggregate_function(name).ok()?.partial_decomposition(argument_types, result_type)?;
+        let partial_kernel = self.aggregate_function(&partial.partial_function).ok()?;
+        if !partial_kernel.accepts_result_type(argument_types, &partial.partial_result_type).ok()? {
+            return None;
+        }
+        let combine_kernel = self.aggregate_function(&partial.combine_function).ok()?;
+        let combine_args = [partial.partial_result_type.clone()];
+        (combine_kernel.return_type(&combine_args).ok()? == partial.combine_result_type)
+            .then_some(partial)
     }
 }
 

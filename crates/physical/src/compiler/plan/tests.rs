@@ -94,6 +94,21 @@ fn compiled_scan_predicate_reports_filter_count_and_narrow_input_columns() {
 }
 
 #[test]
+fn scan_strategy_accepts_model_estimates_and_rejects_unknown_selectivity() {
+    let modeled = optimizer::estimation::Estimate::known(
+        0.25,
+        optimizer::estimation::EstimateSource::Filter,
+        optimizer::estimation::EstimateConfidence::Model,
+    );
+    assert_eq!(super::scan_strategy_pass_fraction(modeled), Some(0.25));
+
+    let unknown = optimizer::estimation::Estimate::unknown(
+        optimizer::estimation::EstimateSource::MissingColumnStatistics,
+    );
+    assert_eq!(super::scan_strategy_pass_fraction(unknown), None);
+}
+
+#[test]
 fn scan_predicate_stages_literal_filters_before_column_correlations() {
     let left = Arc::new(ResolvedColumn::new(
         ColumnId(100),
@@ -334,6 +349,7 @@ fn compiles_sort_columns_from_the_output_schema() {
                 ascending: false,
                 nulls_first: true,
             }],
+            limit: None,
         })
     );
 }

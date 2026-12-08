@@ -48,6 +48,7 @@ pub(crate) async fn load_footer_from_storage(
 
 pub(super) struct PreparedParquetFile {
     pub(super) reader: ParquetFileReader,
+    pub(super) arrow_metadata: Arc<parquet::arrow::arrow_reader::ArrowReaderMetadata>,
     pub(super) metadata: Arc<ParquetMetaData>,
     pub(super) file_size_bytes: u64,
     pub(super) stat_us: u64,
@@ -113,8 +114,10 @@ pub(super) async fn prepare_parquet_file(
         );
     }
 
+    let arrow_metadata = metadata_service.reader_metadata(&storage_metadata, &metadata)?;
     Ok(PreparedParquetFile {
         reader,
+        arrow_metadata,
         metadata,
         file_size_bytes,
         stat_us,

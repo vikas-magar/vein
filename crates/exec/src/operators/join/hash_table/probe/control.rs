@@ -2,7 +2,7 @@
 
 /// Upper bound on hash-probe work between cancellation/downstream checks.
 /// This is an execution quantum, independent of table names and cardinality estimates.
-pub(super) const MAX_WORK_BETWEEN_POLLS: usize = 1024;
+pub(crate) const MAX_WORK_BETWEEN_POLLS: usize = 1024;
 
 pub(crate) struct WorkBudget {
     remaining: usize,

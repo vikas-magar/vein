@@ -16,7 +16,8 @@ pub(crate) struct ProbeMetrics {
 }
 
 impl ProbeMetrics {
-    /// Combines completed worker counters without synchronizing the probe loop.
+    /// Combines worker-local counters for the test-only asynchronous adapter.
+    #[cfg(test)]
     pub(crate) fn accumulate(&mut self, other: Self) {
         self.hash_ns = self.hash_ns.saturating_add(other.hash_ns);
         self.bucket_ns = self.bucket_ns.saturating_add(other.bucket_ns);

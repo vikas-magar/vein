@@ -4,14 +4,18 @@ use error::{ErrorCategory, Result, VeinError, VeinResultExt};
 use opendal::{Operator, services::Fs};
 
 use crate::{ReadStorage, ReadStorageFactory, StorageLocation};
-use super::OpenDalReadStorage;
+use super::{OpenDalReadStorage, OpenDalServiceProvider};
 
-/// Factory for root-scoped OpenDAL filesystem readers.
+/// OpenDAL provider for local filesystem locations.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct OpenDalReadStorageFactory;
+pub struct FilesystemOpenDalProvider;
 
-impl ReadStorageFactory for OpenDalReadStorageFactory {
-    fn open(&self, location: &StorageLocation) -> Result<Arc<dyn ReadStorage>> {
+impl OpenDalServiceProvider for FilesystemOpenDalProvider {
+    fn supports(&self, location: &StorageLocation) -> bool {
+        location.as_local_path().is_some()
+    }
+
+    fn open(&self, location: &StorageLocation) -> Result<(StorageLocation, Operator)> {
         let root = location.as_local_path().ok_or_else(|| VeinError::unsupported(
             "OpenDAL filesystem storage requires a local filesystem location", None,
         ))?;
@@ -22,6 +26,17 @@ impl ReadStorageFactory for OpenDalReadStorageFactory {
         ))?;
         let operator = Operator::new(Fs::default().root(root_text))
             .map_external_err(ErrorCategory::Storage, "opening filesystem storage root")?;
-        Ok(Arc::new(OpenDalReadStorage::new(StorageLocation::local(root), operator)))
+        Ok((StorageLocation::local(root), operator))
+    }
+}
+
+/// Factory for root-scoped OpenDAL filesystem readers.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OpenDalReadStorageFactory;
+
+impl ReadStorageFactory for OpenDalReadStorageFactory {
+    fn open(&self, location: &StorageLocation) -> Result<Arc<dyn ReadStorage>> {
+        let (identity_location, operator) = FilesystemOpenDalProvider.open(location)?;
+        Ok(Arc::new(OpenDalReadStorage::new(identity_location, operator)))
     }
 }

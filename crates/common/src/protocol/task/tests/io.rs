@@ -14,6 +14,7 @@ fn sort_plan_preserves_key_priority_and_null_order_over_wire_format() {
                 nulls_first: false,
             },
         ],
+        limit: None,
     };
 
     let encoded = serde_json::to_vec(&plan).expect("serialize sort plan");

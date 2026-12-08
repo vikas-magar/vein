@@ -1,11 +1,13 @@
 //! Resumable batch hashing and bounded candidate production over retained Arrow arrays.
-use super::{bucket_of, key_access::ChunkKeys, HashTable, NONE};
+use super::{HashTable, NONE, bucket_of, key_access::ChunkKeys};
 use crate::memory::MemoryReservation;
-use crate::pipeline::{DataChunkView, MaterializationReport};
+use crate::pipeline::DataChunkView;
+#[cfg(test)]
+use crate::pipeline::MaterializationReport;
 use common::Result;
+use common::time::Instant;
 use error::VeinError;
 use std::mem::size_of;
-use common::time::Instant;
 
 pub(crate) mod control;
 pub(crate) mod metrics;
@@ -21,27 +23,37 @@ use window::ProbeRow;
 
 pub(crate) type JoinMatch = (u32, (u32, u32));
 
+/// Result of one bounded probe quantum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HashProbeStep { Matches, Runnable, Finished, Stopped }
+
 /// A local cursor over an immutable table. Only hashes and row indexes enter scratch storage.
 pub(crate) struct HashProbe<T, V> {
-
     table: T,
     view: V,
     keys: ChunkKeys,
     position: usize,
     next_window: usize,
     window_start: usize,
+    window_visited: usize,
+    round_had_candidates: bool,
     rows: Vec<ProbeRow>,
     accepted: Vec<bool>,
     existence: bool,
     inline_i64: bool,
     memory: MemoryReservation,
+    #[cfg(test)]
     pub(crate) key_access_us: u64,
     pub(crate) examined: u64,
     pub(crate) metrics: ProbeMetrics,
 }
 
 impl<T, V> HashProbe<T, V>
-where T: std::ops::Deref<Target=HashTable>, V: std::ops::Deref<Target=DataChunkView> {
+where
+    T: std::ops::Deref<Target=HashTable>,
+    V: std::ops::Deref<Target=DataChunkView>,
+{
+    #[cfg(test)]
     pub(crate) fn report(&self) -> MaterializationReport { MaterializationReport::default() }
     pub(crate) fn matched(&self, row: usize) -> bool { self.accepted[row] }
     pub(crate) fn accept(&mut self, row: usize) -> bool {
@@ -64,7 +76,4 @@ fn allocation_error(error: std::collections::TryReserveError) -> VeinError {
 
 impl HashTable {
     pub(crate) fn memory_tracker(&self) -> &crate::memory::QueryMemoryTracker { &self.tracker }
-    pub(crate) fn build_rows(&self) -> impl Iterator<Item=(u32, u32)> + '_ {
-        self.entries.iter().map(|entry| (entry.chunk, entry.row)).chain(self.null_keyed.iter().copied())
-    }
 }

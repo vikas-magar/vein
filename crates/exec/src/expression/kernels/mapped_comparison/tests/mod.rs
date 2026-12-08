@@ -77,6 +77,23 @@ fn scalar_nulls_empty_inputs_and_float_nan_keep_arrow_semantics() {
 }
 
 #[test]
+fn mixed_integer_widths_follow_common_type_rules_for_mapped_comparisons() {
+    let left = mapped(
+        Arc::new(Int32Array::from(vec![Some(1), None, Some(3)])),
+        &[Some(2), Some(1), Some(0), Some(2)],
+    );
+    let right = mapped(
+        Arc::new(Int64Array::from(vec![Some(3), Some(1), Some(4), Some(0)])),
+        &[Some(0), Some(1), Some(2), Some(3)],
+    );
+
+    let equal = evaluate(BinaryExprOp::Equal, &left, &right, 4).unwrap();
+    assert_eq!(booleans(&equal, 4), vec![Some(true), None, Some(false), Some(false)]);
+    let greater_equal = evaluate(BinaryExprOp::GreaterEqual, &left, &right, 4).unwrap();
+    assert_eq!(booleans(&greater_equal, 4), vec![Some(true), None, Some(false), Some(true)]);
+}
+
+#[test]
 fn fragmented_in_and_not_in_preserve_null_candidates_duplicates_and_source_identity() {
     let source: ArrayRef = Arc::new(StringArray::from(vec![Some("13"), None, Some("31"), Some("99")]));
     let input = mapped(Arc::clone(&source), &[Some(3), Some(0), Some(2), Some(1), None, Some(0)]);

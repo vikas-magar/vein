@@ -10,6 +10,8 @@ mod lease;
 mod execution;
 mod completion;
 mod wait;
+mod metrics;
+mod query;
 
 use super::ErasedWaitReason;
 use super::executable::ExecutablePipelinePlan;
@@ -18,6 +20,7 @@ use core::{Core, Terminal};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::task::Waker;
+pub(super) use metrics::PipelineTaskMetrics;
 
 /// Connects typed operator resources to scheduler readiness notifications.
 pub trait WaitRegistrar: Send + Sync {

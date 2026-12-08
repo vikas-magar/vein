@@ -13,7 +13,7 @@ use storage::{ReadStorage, StorageFileMetadata};
 use types::VeinSchemaRef;
 
 use crate::expression::eval::ExpressionKernelProvider;
-use crate::pipeline::{PipelineNode, Source};
+use crate::pipeline::Source;
 use crate::runtime::filter::RuntimeFilterSet;
 
 use super::{ScanProvider, ScanRequest, ScanWorkerState};
@@ -97,15 +97,9 @@ impl ScanSource {
     }
 }
 
-#[async_trait::async_trait]
 impl Source for ScanSource {
     fn into_cursor(self: Box<Self>) -> Result<super::ScanCursor<'static>> {
         Ok(ScanSource::into_cursor(*self))
-    }
-
-    async fn execute(&mut self, next: &mut dyn PipelineNode) -> Result<()> {
-        self.provider.execute(self.request(), next).await?;
-        next.flush().await
     }
 
     fn bytes_read(&self) -> u64 {
@@ -119,9 +113,14 @@ impl ScanSource {
     pub fn into_cursor(self) -> super::ScanCursor<'static> {
         use futures::StreamExt;
         Box::pin(async_stream::try_stream! {
-            let mut cursor = self.provider.open(self.request());
+            let mut cursor = self.cursor();
             while let Some(view) = cursor.next().await { yield view?; }
         })
+    }
+
+    /// Borrows this source while its provider lazily yields batches.
+    pub fn cursor(&self) -> super::ScanCursor<'_> {
+        self.provider.open(self.request())
     }
 
     fn request(&self) -> ScanRequest<'_> {

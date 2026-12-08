@@ -39,6 +39,24 @@ impl FunctionInputSource for ArrayInput {
     }
 }
 
+struct ChunkedInput<'a> {
+    input: &'a ArrayInput,
+    max_segment_len: usize,
+}
+
+impl FunctionInputSource for ChunkedInput<'_> {
+    fn data_type(&self) -> &DataType { self.input.data_type() }
+    fn is_scalar(&self) -> bool { false }
+
+    fn segment(&self, start: usize, max_len: usize, row_count: usize) -> Result<FunctionInputSegment> {
+        self.input.segment(start, max_len.min(self.max_segment_len), row_count)
+    }
+
+    fn source_row(&self, row: usize, row_count: usize) -> Result<Option<FunctionInputRow>> {
+        self.input.source_row(row, row_count)
+    }
+}
+
 fn accumulator(name: &str, input_type: DataType) -> (Box<dyn AggregateAccumulator>, DataType) {
     let registry = FunctionRegistry::with_builtins();
     let input_types = [types::VeinDataType::try_from(&input_type).unwrap()];
@@ -63,6 +81,20 @@ fn count_ignores_nulls_and_updates_independent_groups() {
     let output = state.finalize(0..2).expect("finalize COUNT");
     let counts = output.as_any().downcast_ref::<Int64Array>().expect("Int64 result");
     assert_eq!(counts.values(), &[1, 2]);
+}
+
+#[test]
+fn count_all_valid_input_updates_unordered_groups() {
+    let input = ArrayInput(Arc::new(Int64Array::from(vec![10, 20, 30, 40])));
+    let groups = [1, 0, 1, 1];
+    let mut state = accumulator("count", DataType::Int64).0;
+    state.ensure_groups(2).expect("allocate groups");
+    state.update_batch(&[FunctionInput::new(&input, groups.len())], &groups)
+        .expect("update COUNT");
+
+    let output = state.finalize(0..2).expect("finalize COUNT");
+    let counts = output.as_any().downcast_ref::<Int64Array>().expect("Int64 result");
+    assert_eq!(counts.values(), &[1, 3]);
 }
 
 #[test]
@@ -93,9 +125,10 @@ fn combine_and_spill_restore_preserve_sum_state() {
 #[test]
 fn avg_skips_nulls_and_emits_inferred_float_type() {
     let input = ArrayInput(Arc::new(Int64Array::from(vec![Some(10), None, Some(20)])));
+    let segmented = ChunkedInput { input: &input, max_segment_len: 2 };
     let mut state = accumulator("avg", DataType::Int64).0;
     state.ensure_groups(1).expect("allocate group");
-    state.update_batch(&[FunctionInput::new(&input, 3)], &[0, 0, 0]).expect("update AVG");
+    state.update_batch(&[FunctionInput::new(&segmented, 3)], &[0, 0, 0]).expect("update AVG");
 
     let output = state.finalize(0..1).expect("finalize AVG");
     let avg = output.as_any().downcast_ref::<Float64Array>().expect("Float64 result");

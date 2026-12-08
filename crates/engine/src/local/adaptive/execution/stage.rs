@@ -60,10 +60,7 @@ impl AdaptiveCoordinator {
         let plan_changed = optimized != before;
         let job = self.planner.create_physical_plan_with_statistics(resources.request_id(), optimized.clone(), Arc::clone(resources.statistics_context()))?;
         let tasks = tasks_from_job(job, Arc::clone(resources.statistics_context()), resources.query_id())?;
-        let registration = self.executor.register_intermediate_source(
-            resources.query_id(), source_id, checkpoint.relation,
-        )?;
-        let registration = resources.retain_until_cancel(registration)?;
+        let registration = resources.register_intermediate_source(source_id, checkpoint.relation)?;
         if resources.cancellation().is_cancelled() { return Err(common::VeinError::cancelled()); }
         let reoptimization_us = started.elapsed().as_micros() as u64;
         tracing::info!(target: "vein.adaptive.summary", event = "adaptive_stage_summary",

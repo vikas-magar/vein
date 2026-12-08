@@ -1,91 +1,40 @@
-//! The executor's execution seam: the traits that decouple pipeline
-//! construction and task execution from the wire protocol and the concrete
-//! stage implementations.
-//!
-//! These are the abstractions the rest of the engine programs against:
-//! a [`ExecutorBuilder`] selects concrete [`Source`]/[`Transform`]/[`Sink`]
-//! implementations from a wire task, and a [`TaskExecutor`] runs a single
-//! task end-to-end (see `crate::pipeline`).
+//! Query-scoped execution resources and the canonical resumable task driver.
 
-use arrow::array::Array;
-use common::time::Instant;
-use std::collections::VecDeque;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use tracing::Instrument;
+use std::sync::Arc;
 
-use self::filter::{RuntimeFilterBuildInput, RuntimeFilterSet};
-use crate::memory::{ExecutionResourceLimits, QueryMemoryTracker};
-use crate::operators::aggregate;
-use crate::operators::join::hash_join::BuildResult;
-use crate::operators::join::spill::{
-    JoinSpillRun, JoinSpillSchema, JoinSpillWriter, open_reader, partition_runs, payload_view,
-    remove_run,
-};
-use crate::operators::join::{BuildSink, HashJoin, HashTable, JoinFilterCollector};
-use crate::operators::{LimitTransform, SortTransform};
-use crate::pipeline::{DataChunkView, PipelineNode, Sink, Source, Transform};
+use common::protocol::DataSource;
+use crate::memory::ExecutionResourceLimits;
+use crate::memory::QueryMemoryTracker;
 use crate::spill::{LocalSpillStorageFactory, SpillStorageFactory};
-use crate::trace::ExecutionTrace;
-use common::Result;
-use common::cancellation::CancellationToken;
-use common::protocol::{
-    DataSink, DataSource, ExecuteTask, JoinPlan, PhysicalPlanNode, PhysicalPlanOperator,
-    PipelineBoundaryKind,
-};
-use error::VeinError;
-
-#[cfg(test)]
-use crate::operators::join::{JoinKeys, JoinType};
-#[cfg(test)]
-use arrow::datatypes::DataType;
-#[cfg(test)]
-use async_trait::async_trait;
 
 mod result;
 pub use result::{TaskMetrics, TaskResult};
 
 mod resources;
-pub use resources::{QueryExecutionGuard, QueryExecutionResources, QueryStatus, QueryProgress};
-
-mod dependency_guard;
-mod join_utils;
-mod schedule;
-pub(crate) use crate::operators::source::scan::split_scan_by_file;
-use dependency_guard::PipelineDependencyGuard;
-use filter::lineage::direct_scan_probe_columns;
-use join_utils::{join_keys, join_outputs, join_type, join_types};
-use schedule::PipelineExecutionSchedule;
+pub use resources::{
+    QueryExecutionGuard, QueryExecutionResources, QueryExecutionTelemetry, QueryProgress,
+    QueryStatus, QueryTelemetrySnapshot,
+};
 
 mod builder;
-mod pipeline_provider;
-pub mod checkpoint;
 pub use builder::ExecutorBuilder;
+mod pipeline_provider;
+mod task_pipeline;
+pub mod checkpoint;
 mod task_executor;
 pub use task_executor::TaskExecutor;
 mod default_task_executor;
 mod execution;
 mod executor_config;
 pub mod filter;
-mod join_residual;
-use join_residual::install_join_residual;
+pub(crate) mod join_utils;
+pub(crate) use crate::operators::source::scan::split_scan_by_file;
 
-mod join_pipeline;
-mod pipeline_adapters;
-mod recursive;
-use join_pipeline::{JoinProbeCounter, SharedBuildSink, SharedJoinOutput, SpilledJoinProbe};
-use pipeline_adapters::{
-    CancelGuard, ChannelPipelineNode, SinkHandle, SuppressFlush, TransformHandle,
-};
-
-/// Default task executor using an injected builder and query-scoped resources.
+/// Default task executor backed by the resumable pipeline runtime.
 pub struct DefaultTaskExecutor {
     builder: Arc<dyn ExecutorBuilder>,
     resource_limits: ExecutionResourceLimits,
     spill_storage_factory: Arc<dyn SpillStorageFactory>,
-    intermediate_sources: checkpoint::IntermediateSourceRegistry,
 }
 
 #[cfg(test)]

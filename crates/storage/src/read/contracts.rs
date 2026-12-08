@@ -13,6 +13,11 @@ use super::{StorageFileMetadata, StorageLocation, StorageObjectPath};
 /// Range reads return owned byte handles. Implementations may choose buffering,
 /// mapping, or provider-specific transfer strategies behind this contract.
 pub trait ReadStorage: Send + Sync {
+    /// Returns the immutable named-connection generation captured by this handle, when available.
+    fn connection_revision(&self) -> Option<u64> {
+        None
+    }
+
     /// Reads object metadata without transferring its contents.
     fn stat<'a>(&'a self, path: &'a StorageObjectPath) -> BoxFuture<'a, Result<StorageFileMetadata>>;
 
@@ -60,4 +65,51 @@ pub trait ReadStorage: Send + Sync {
 pub trait ReadStorageFactory: Send + Sync {
     /// Opens a shared read handle for `location`.
     fn open(&self, location: &StorageLocation) -> Result<Arc<dyn ReadStorage>>;
+
+    /// Opens a shared read handle using a configured, named provider connection.
+    ///
+    /// Factories that do not manage named connections reject a supplied name
+    /// instead of silently falling back to their default provider.
+    fn open_with_connection(
+        &self,
+        location: &StorageLocation,
+        connection: Option<&str>,
+    ) -> Result<Arc<dyn ReadStorage>> {
+        if let Some(connection) = connection {
+            return Err(VeinError::unsupported(
+                format!("storage connection '{connection}' is not configured"),
+                None,
+            ));
+        }
+        self.open(location)
+    }
+
+    /// Opens a location with a named connection and safe query-level options.
+    fn open_with_options(
+        &self,
+        location: &StorageLocation,
+        connection: Option<&str>,
+        options: &[(String, String)],
+    ) -> Result<Arc<dyn ReadStorage>> {
+        if !options.is_empty() {
+            return Err(VeinError::unsupported(
+                "storage provider does not accept query-level options",
+                None,
+            ));
+        }
+        self.open_with_connection(location, connection)
+    }
+
+    /// Lists configured connection names for SQL-console discovery.
+    fn connection_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Returns a cache generation for a named connection when its configuration is stable.
+    ///
+    /// Factories with replaceable connections must change the value whenever a connection is
+    /// created, replaced, or removed. Returning `None` disables handle caching for that name.
+    fn connection_revision(&self, connection: Option<&str>) -> Option<u64> {
+        if connection.is_none() { Some(0) } else { None }
+    }
 }

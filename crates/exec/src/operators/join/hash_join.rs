@@ -1,20 +1,13 @@
-//! The join operator: a build sink and a probe node.
+//! Hash-join build state and resumable build/probe stages.
 //!
-//! A join is a pipeline breaker, so it is two nodes rather than one. [`BuildSink`]
-//! absorbs the build side; the finished [`HashTable`] is handed to [`HashJoin`],
-//! which probes. The runtime sequences them by draining the build input before
-//! it drives the probe input.
+//! A join is a pipeline breaker: the resumable build phase publishes its
+//! completed table before the resumable probe phase begins. [`BuildSink`]
+//! retains the shared hash-table and spill implementation used by both phases.
 
 mod build;
-mod collector;
-mod output;
-mod probe;
+mod build_matches;
+pub(crate) mod output;
+pub(crate) mod resumable;
 
 pub use build::BuildSink;
 pub(crate) use build::BuildResult;
-pub use collector::JoinFilterCollector;
-pub use probe::HashJoin;
-
-#[cfg(test)]
-#[path = "hash_join/tests.rs"]
-mod tests;

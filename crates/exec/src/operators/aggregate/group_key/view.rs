@@ -1,76 +1,66 @@
-//! Scalar access to source-backed grouping keys.
+//! Typed access to source-backed aggregate key columns.
 
-use arrow::array::{
-    Array, Date32Array, Decimal128Array, Decimal256Array, DictionaryArray, Int8Array,
-    Int16Array, Int32Array, Int64Array, StringArray, UInt8Array, UInt16Array, UInt32Array,
-    UInt64Array,
-};
-use arrow::datatypes::{DataType, Int32Type};
+use arrow::array::ArrayRef;
+use arrow::datatypes::DataType;
+use common::Result;
 
-use super::*;
+use crate::pipeline::DataChunkView;
 
-pub(super) fn value(view: &DataChunkView, row: usize) -> KeyValueRef<'_> {
-    let resolved = view
-        .resolve(0, row)
-        .expect("aggregate group-key view rows are validated");
-    let Some((array, row)) = resolved else {
-        return KeyValueRef::Null;
-    };
-    if array.is_null(row) {
-        return KeyValueRef::Null;
+use super::super::KeyValueRef;
+use super::GroupKeyColumn;
+
+/// Keeps the zero-copy row map and resolves its source arrays to typed accessors once.
+#[derive(Clone)]
+pub(in crate::operators::aggregate) struct ViewKeyColumn {
+    view: DataChunkView,
+    sources: Vec<GroupKeyColumn>,
+}
+
+impl ViewKeyColumn {
+    pub(super) fn new(view: DataChunkView) -> Result<Self> {
+        let sources = view
+            .source_arrays_for_column(0)?
+            .iter()
+            .map(GroupKeyColumn::new)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { view, sources })
     }
 
-    let array = array.as_ref();
-    if let Some(values) = array.as_any().downcast_ref::<Date32Array>() {
-        return KeyValueRef::Date32(values.value(row));
+    pub(super) fn len(&self) -> usize {
+        self.view.num_rows()
     }
-    if let Some(values) = array.as_any().downcast_ref::<Int8Array>() {
-        return KeyValueRef::Int64(i64::from(values.value(row)));
+
+    pub(in crate::operators::aggregate) fn source_arrays_for_column(
+        &self,
+        column: usize,
+    ) -> Result<&[ArrayRef]> {
+        self.view.source_arrays_for_column(column)
     }
-    if let Some(values) = array.as_any().downcast_ref::<Int16Array>() {
-        return KeyValueRef::Int64(i64::from(values.value(row)));
+
+    pub(in crate::operators::aggregate) fn resolve(
+        &self,
+        column: usize,
+        row: usize,
+    ) -> Result<Option<(&ArrayRef, usize)>> {
+        self.view.resolve(column, row)
     }
-    if let Some(values) = array.as_any().downcast_ref::<Int32Array>() {
-        return KeyValueRef::Int64(i64::from(values.value(row)));
+
+    pub(super) fn source_row(&self, row: usize) -> Result<Option<(usize, usize)>> {
+        self.view.source_row(0, row)
     }
-    if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
-        return KeyValueRef::Int64(values.value(row));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<UInt8Array>() {
-        return KeyValueRef::UInt64(u64::from(values.value(row)));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<UInt16Array>() {
-        return KeyValueRef::UInt64(u64::from(values.value(row)));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<UInt32Array>() {
-        return KeyValueRef::UInt64(u64::from(values.value(row)));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<UInt64Array>() {
-        return KeyValueRef::UInt64(values.value(row));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<Decimal128Array>() {
-        return KeyValueRef::Decimal128(values.value(row));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<Decimal256Array>() {
-        return KeyValueRef::Decimal256(values.value(row));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
-        return KeyValueRef::Utf8(values.value(row));
-    }
-    if let Some(values) = array.as_any().downcast_ref::<DictionaryArray<Int32Type>>() {
-        let index = values.keys().value(row) as usize;
-        let strings = values
-            .values()
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .expect("validated dictionary group key values are Utf8");
-        return if strings.is_null(index) {
-            KeyValueRef::Null
-        } else {
-            KeyValueRef::Utf8(strings.value(index))
+
+    pub(super) fn value(&self, row: usize) -> KeyValueRef<'_> {
+        let Some((source, source_row)) = self
+            .source_row(row)
+            .expect("aggregate group-key view rows are validated")
+        else {
+            return KeyValueRef::Null;
         };
+        self.sources
+            .get(source)
+            .expect("aggregate group-key source index is validated")
+            .value(source_row)
     }
-    unreachable!("unsupported aggregate view key type {:?}", array.data_type())
 }
 
 pub(super) fn supports(data_type: &DataType) -> bool {

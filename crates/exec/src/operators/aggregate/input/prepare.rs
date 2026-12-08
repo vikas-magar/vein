@@ -1,3 +1,4 @@
+use super::super::group_key::hash_single_key_batch;
 use super::*;
 
 pub(super) fn prepare_batch(
@@ -58,12 +59,11 @@ pub(super) fn prepare_batch(
             .checked_mul(grouping_set_count)
             .ok_or_else(|| VeinError::internal("aggregate batch candidate count overflow"))?
     };
-    if sink.metrics.input_batches == 0 && sink.plan.estimated_groups.is_none() {
+    if !sink.has_input_batch && sink.plan.estimated_groups.is_none() {
         let reserve_ns = sink.index.reserve(candidate_count)?;
-        sink.metrics.group_index_reserve_ns = sink
-            .metrics
-            .group_index_reserve_ns
-            .saturating_add(reserve_ns);
+        if sink.metrics.enabled {
+            sink.metrics.group_index_reserve_ns = sink.metrics.group_index_reserve_ns.saturating_add(reserve_ns);
+        }
     }
     sink.group_hashers.clear();
     sink.group_hashers
@@ -77,19 +77,43 @@ pub(super) fn prepare_batch(
         .map_err(|error| {
             VeinError::internal(format!("cannot reserve aggregate group hashes: {error}"))
         })?;
-    let hash_generation_started = Instant::now();
-    let hasher_setup_started = Instant::now();
+    let metrics_enabled = sink.metrics.enabled;
+    let hash_generation_started = metrics_enabled.then(Instant::now);
+    let single_key_layout = !dictionary_fast_path
+        && groups == 1
+        && sink.grouping_sets.len() == 1
+        && sink.grouping_sets[0].as_slice() == [0];
+    let single_key_hashed = single_key_layout
+        && key_columns[0].as_ref().is_some_and(|column| {
+        hash_single_key_batch(
+            column,
+            &batch.selection,
+            &sink.hash_builder,
+            &mut sink.group_hashes,
+        )
+    });
+    if single_key_hashed {
+        if let Some(started) = hash_generation_started {
+            let elapsed = started.elapsed().as_nanos() as u64;
+            sink.metrics.hash_generation_ns = sink.metrics.hash_generation_ns.saturating_add(elapsed);
+            sink.metrics.single_pass_hash_ns = sink.metrics.single_pass_hash_ns.saturating_add(elapsed);
+        }
+        return Ok(PreparedAggregateBatch {
+            candidate_count,
+            dictionary_fast_path,
+        });
+    }
+    let hasher_setup_started = metrics_enabled.then(Instant::now);
     for candidate in 0..candidate_count {
         let set_id = candidate % grouping_set_count;
         let mut hasher = sink.hash_builder.build_hasher();
         set_id.hash(&mut hasher);
         sink.group_hashers.push(hasher);
     }
-    sink.metrics.hasher_setup_ns = sink
-        .metrics
-        .hasher_setup_ns
-        .saturating_add(hasher_setup_started.elapsed().as_nanos() as u64);
-    let key_hash_started = Instant::now();
+    if let Some(started) = hasher_setup_started {
+        sink.metrics.hasher_setup_ns = sink.metrics.hasher_setup_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
+    let key_hash_started = metrics_enabled.then(Instant::now);
     if dictionary_fast_path {
         key_columns[0]
             .as_ref()
@@ -108,22 +132,18 @@ pub(super) fn prepare_batch(
             }
         }
     }
-    sink.metrics.key_hash_ns = sink
-        .metrics
-        .key_hash_ns
-        .saturating_add(key_hash_started.elapsed().as_nanos() as u64);
-    let hash_finalize_started = Instant::now();
+    if let Some(started) = key_hash_started {
+        sink.metrics.key_hash_ns = sink.metrics.key_hash_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
+    let hash_finalize_started = metrics_enabled.then(Instant::now);
     sink.group_hashes
         .extend(sink.group_hashers.iter().map(Hasher::finish));
-    sink.metrics.hash_finalize_ns = sink
-        .metrics
-        .hash_finalize_ns
-        .saturating_add(hash_finalize_started.elapsed().as_nanos() as u64);
-    let hash_generation_ns = hash_generation_started.elapsed().as_nanos() as u64;
-    sink.metrics.hash_generation_ns = sink
-        .metrics
-        .hash_generation_ns
-        .saturating_add(hash_generation_ns);
+    if let Some(started) = hash_finalize_started {
+        sink.metrics.hash_finalize_ns = sink.metrics.hash_finalize_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
+    if let Some(started) = hash_generation_started {
+        sink.metrics.hash_generation_ns = sink.metrics.hash_generation_ns.saturating_add(started.elapsed().as_nanos() as u64);
+    }
 
     Ok(PreparedAggregateBatch {
         candidate_count,

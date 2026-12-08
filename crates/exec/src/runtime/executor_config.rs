@@ -9,7 +9,6 @@ impl DefaultTaskExecutor {
             builder,
             resource_limits: ExecutionResourceLimits::default(),
             spill_storage_factory: Arc::new(LocalSpillStorageFactory),
-            intermediate_sources: checkpoint::IntermediateSourceRegistry::default(),
         }
     }
 
@@ -30,7 +29,6 @@ impl DefaultTaskExecutor {
             builder,
             resource_limits,
             spill_storage_factory: Arc::new(LocalSpillStorageFactory),
-            intermediate_sources: checkpoint::IntermediateSourceRegistry::default(),
         }
     }
 
