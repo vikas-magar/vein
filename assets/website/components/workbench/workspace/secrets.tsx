@@ -55,7 +55,7 @@ export default function SessionSecrets() {
     setOpen(value);
     if (!value) clearInputs();
   }}>
-    <Button className="ide-command" isDisabled={!ready} title="Manage session secrets">Secrets</Button>
+    <Button className="ide-command" isDisabled={!ready}>Secrets</Button>
     <ModalOverlay className="ide-modal-overlay">
       <Modal className="ide-modal ide-secrets-modal"><Dialog>
         {({close}) => <>

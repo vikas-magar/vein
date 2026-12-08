@@ -607,6 +607,31 @@ mod join_and_sources {
 mod call_and_external {
     use super::*;
 
+    struct ObjectStoreResolver;
+
+    #[async_trait::async_trait]
+    impl crate::ExternalSourceResolver for ObjectStoreResolver {
+        async fn resolve(
+            &self,
+            url: &str,
+            _options: &[(String, String)],
+        ) -> error::Result<std::sync::Arc<plan::TableMetadata>> {
+            assert_eq!(url, "s3://bucket/data");
+            let schema = plan::VeinSchema::new(vec![std::sync::Arc::new(
+                plan::ResolvedColumn::new(
+                    plan::ColumnId(0),
+                    "value",
+                    Some(url.to_owned()),
+                    plan::VeinDataType::Int64,
+                ),
+            )]);
+            Ok(std::sync::Arc::new(plan::TableMetadata::new(
+                url,
+                std::sync::Arc::new(schema),
+            )))
+        }
+    }
+
     /// A `CALL name(args)` pipe binds into a `Call` node carrying the bound
     /// arguments and passing the input stream through.
     #[tokio::test]
@@ -627,7 +652,20 @@ mod call_and_external {
     /// An object store source binds into an `ExternalScan` node.
     #[tokio::test]
     async fn object_store_source_binds_external_scan() {
-        let plan = bind("FROM 's3://bucket/data' WITH (format = 'parquet') |> SELECT 1").await;
+        let sql = "FROM 's3://bucket/data' WITH (format = 'parquet') |> SELECT 1";
+        let node = parser::parser::Parser::new(sql)
+            .parse_statement()
+            .expect("valid object-store query");
+        let binder = crate::QueryBinder::new(
+            std::sync::Arc::new(crate::testing::TestCatalog::from_tables(
+                Vec::<plan::TableMetadata>::new(),
+            )),
+            std::sync::Arc::new(functions::FunctionRegistry::with_builtins()),
+        )
+            .with_external_source_resolver(std::sync::Arc::new(ObjectStoreResolver));
+        let plan = crate::LogicalBinder::bind(&binder, &node)
+            .await
+            .expect("object-store source should bind");
         assert_chain(&plan, &["Project", "ExternalScan"]);
     }
 
