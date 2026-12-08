@@ -1,9 +1,10 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, RouterProvider } from "react-aria-components";
 import { useRouter } from "next/navigation";
+import { GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "../github-links.mjs";
 import Icon from "../icon";
 
-export type WorkspacePanel = "commands" | "settings";
+export type WorkspacePanel = "commands" | "settings" | "privacy";
 
 /** Responsive entry points only; dialog state and action implementations remain shared. */
 export default function MobileMenu({ onOpen, triggerRef }: {
@@ -28,8 +29,17 @@ export default function MobileMenu({ onOpen, triggerRef }: {
           <MenuItem id="settings" className="ide-mobile-menu-item" onAction={() => onOpen("settings")}>
             <Icon name="settings" size={15} />Settings
           </MenuItem>
+          <MenuItem id="privacy" className="ide-mobile-menu-item" onAction={() => onOpen("privacy")}>
+            Data &amp; privacy
+          </MenuItem>
           <MenuItem id="documentation" className="ide-mobile-menu-item" href="/docs/">
             <Icon name="book" size={15} />Documentation
+          </MenuItem>
+          <MenuItem id="report-issue" className="ide-mobile-menu-item" href={GITHUB_ISSUES_URL} target="_blank" rel="noreferrer">
+            Report an issue
+          </MenuItem>
+          <MenuItem id="github" className="ide-mobile-menu-item" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noreferrer">
+            Star on GitHub
           </MenuItem>
         </Menu>
       </Popover>

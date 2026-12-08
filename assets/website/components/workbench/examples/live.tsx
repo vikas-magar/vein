@@ -18,5 +18,6 @@ export default function LiveExample({id, query}: { id: string; query: string }) 
     return <WorkspaceContext.Provider value={actions.value}>
         <div className="document-live"><QueryPanel documentId={`docs:${id}`}/><ResultsPanel/></div>
         {actions.directoryInput}
+        {actions.sourceChoiceDialog}
     </WorkspaceContext.Provider>;
 }

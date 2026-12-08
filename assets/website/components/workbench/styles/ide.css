@@ -27,7 +27,7 @@
 .ide-dirty { color: var(--accent-bright); padding-left: 9px; font-size: 9px; }
 @media (max-width: 760px) {
   .vein-ide { grid-template-rows: 48px minmax(0, 1fr) auto; }
-  .ide-tagline, .ide-command span, .ide-docs, .ide-settings, .ide-status-host { display: none; }
+  .ide-tagline, .ide-command span, .ide-docs, .ide-github-link, .ide-settings, .ide-status-host { display: none; }
   .ide-header { gap: 10px; padding-inline: 12px; }
   .ide-status { gap: 10px; }
   .ide-install { font-size: 10px; padding: 4px 6px; }

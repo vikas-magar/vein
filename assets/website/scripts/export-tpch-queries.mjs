@@ -2,6 +2,7 @@ import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {providerExamples} from "./provider-examples.mjs";
+import {documentStorageExamples, starterExamples} from "./example-docs.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const sourcePath = resolve(scriptDirectory, "../../sql/tpch/pipe/queries.pipe");
@@ -21,16 +22,16 @@ if (typeof sample.location !== "string" || typeof sample.region !== "string" || 
 const sampleOptions = `region = '${sample.region}', anonymous = true`;
 const storageExamples = [];
 storageExamples.push({
-    id: "S3SECRETS", slug: "s3-session-secrets", title: "Use session secrets for S3 options",
+    id: "S3SECRETS", slug: "s3-session-secrets", title: "S3: Authenticated connection with Secrets (template)",
     columns: ["n_nationkey", "n_name"],
-    query: `-- Before running CREATE, open Secrets and add names \`key\` and \`secret\` with your values.\n`
-        + `-- CLI users can provide them with --secret-env key=AWS_ACCESS_KEY_ID --secret-env secret=AWS_SECRET_ACCESS_KEY.\n`
-        + `-- This reads the public sample unsigned; anonymous=true means real credentials are not required.\n`
-        + `CREATE OR REPLACE CONNECTION secret_probe TO '${sample.location}' WITH (region = '${sample.region}', endpoint = 'https://s3.${sample.region}.amazonaws.com', access_key_id = SECRET('key'), secret_access_key = SECRET('secret'), anonymous = true);\n`
-        + `FROM @secret_probe('nation/') WITH (format = 'parquet') |> WHERE n_regionkey = 0 |> SELECT n_nationkey, n_name;\n`
-        + `DROP CONNECTION secret_probe;`
+    query: [
+        "-- Template only: replace YOUR_BUCKET, YOUR_PREFIX, and YOUR_REGION. YOUR_PREFIX must be the parent of the nation/ folder (or the bucket root if nation/ is at the root).",
+        "-- CLI users: --secret-env key=AWS_ACCESS_KEY_ID --secret-env secret=AWS_SECRET_ACCESS_KEY.",
+        "CREATE OR REPLACE CONNECTION secret_probe TO 's3://YOUR_BUCKET/YOUR_PREFIX' WITH (region = 'YOUR_REGION', access_key_id = SECRET('key'), secret_access_key = SECRET('secret'), anonymous = false);",
+        "FROM @secret_probe('nation/') WITH (format = 'parquet') |> WHERE n_regionkey = 0 |> SELECT n_nationkey, n_name;",
+        "DROP CONNECTION secret_probe;"
+    ].join("\n")
 });
-storageExamples.push(...providerExamples(sample, nationObjectPath));
 storageExamples.push({
     id: "S3", slug: "s3-sql-connection", title: "S3 connection lifecycle (run statements in order)",
     columns: ["n_nationkey", "n_name"],
@@ -93,7 +94,7 @@ addStorageExample("S3PREFIX", "Read a Parquet prefix by connection", [
     dropWarehouse("warehouse"),
 ]);
 addStorageExample("S3OPTIONS", "Set options on one source", [
-    createWarehouse("warehouse", sample.location),
+    `CREATE OR REPLACE CONNECTION warehouse TO '${sample.location}' WITH (anonymous = true);`,
     `FROM @warehouse('nation/') WITH (format = 'parquet', region = '${sample.region}') |> WHERE n_regionkey = 0 |> SELECT n_nationkey, n_name;`,
     dropWarehouse("warehouse"),
 ]);
@@ -129,18 +130,22 @@ storageExamples.push({
     query: `FROM '${sample.location}/${nationObjectPath}' WITH (format = 'parquet', ${sampleOptions})\n`
         + `|> WHERE n_regionkey = 0 |> SELECT n_nationkey, n_name`
 });
+const directProviderExamples = providerExamples(sample, nationObjectPath);
+documentStorageExamples([...storageExamples, ...directProviderExamples]);
 await mkdir(dirname(outputPath), {recursive: true});
-await writeFile(outputPath, `${JSON.stringify([...storageExamples, ...queries], null, 2)}\n`);
-console.info(`Exported ${queries.length} canonical TPC-H Pipe queries and ${storageExamples.length} storage examples.`);
+await writeFile(outputPath, `${JSON.stringify([...starterExamples, ...storageExamples, ...queries, ...directProviderExamples], null, 2)}\n`);
+console.info(`Exported ${queries.length} canonical TPC-H Pipe queries and ${storageExamples.length + directProviderExamples.length} storage examples.`);
 
 function parseQueries(text) {
     const entries = [];
     let current = null;
     const flush = () => {
         if (!current) return;
+        const hasGoal = current.lines.some(line => /^--\s*goal:/i.test(line));
+        const hasRequirements = current.lines.some(line => /^--\s*requires:/i.test(line));
         current.query = current.lines.join("\n").trim();
         delete current.lines;
-        if (!current.id || !current.title || !current.query || !current.columns.length) {
+        if (!current.id || !current.title || !current.query || !current.columns.length || !hasGoal || !hasRequirements) {
             throw new Error(`Incomplete query metadata: ${JSON.stringify(current)}`);
         }
         entries.push(current);
@@ -154,7 +159,7 @@ function parseQueries(text) {
             current = {
                 id: name[1].toUpperCase(),
                 slug: line.split(":")[1].trim(),
-                title: titleCase(name[2]),
+                title: `TPC-H ${name[1].toUpperCase()}: ${titleCase(name[2])}`,
                 columns: [],
                 lines: []
             };
@@ -162,8 +167,9 @@ function parseQueries(text) {
         }
         if (!current) continue;
         const columns = line.match(/^--\s*columns:\s*(.+)$/i);
+        const documentation = line.match(/^--\s*(goal|requires):/i);
         if (columns) current.columns = columns[1].split(",").map(value => value.trim());
-        else if (!line.trimStart().startsWith("--")) current.lines.push(line);
+        else if (documentation || !line.trimStart().startsWith("--")) current.lines.push(line);
     }
     flush();
     return entries;
