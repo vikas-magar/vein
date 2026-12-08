@@ -3,6 +3,35 @@ use super::*;
 use crate::operators::source::scan::cursor::ScanCursor;
 use futures::StreamExt;
 
+pub(in crate::runtime::tests) struct SourceStartGate {
+    started: AtomicUsize,
+    changed: tokio::sync::Notify,
+}
+
+impl SourceStartGate {
+    fn new() -> Self {
+        Self {
+            started: AtomicUsize::new(0),
+            changed: tokio::sync::Notify::new(),
+        }
+    }
+
+    fn source_started(&self) {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        self.changed.notify_one();
+    }
+
+    pub(in crate::runtime::tests) async fn wait_for(&self, expected: usize) {
+        loop {
+            let changed = self.changed.notified();
+            if self.started.load(Ordering::SeqCst) >= expected {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
+
 /// Supplies one array-backed view for each synthetic file in a scan.
 pub(in crate::runtime::tests) struct MultiFileFeedBuilder {
     inner: crate::factory::DefaultExecutorBuilder,
@@ -11,10 +40,20 @@ pub(in crate::runtime::tests) struct MultiFileFeedBuilder {
     pub(in crate::runtime::tests) peak_sources: Arc<std::sync::atomic::AtomicUsize>,
     started_sources: Arc<std::sync::atomic::AtomicUsize>,
     start_barrier: Arc<tokio::sync::Barrier>,
+    source_gate: Option<Arc<SourceStartGate>>,
 }
 
 impl MultiFileFeedBuilder {
     pub(in crate::runtime::tests) fn new() -> Self {
+        Self::with_source_gate(None)
+    }
+
+    pub(in crate::runtime::tests) fn with_blocked_sources() -> (Self, Arc<SourceStartGate>) {
+        let gate = Arc::new(SourceStartGate::new());
+        (Self::with_source_gate(Some(Arc::clone(&gate))), gate)
+    }
+
+    fn with_source_gate(source_gate: Option<Arc<SourceStartGate>>) -> Self {
         Self {
             inner: crate::factory::DefaultExecutorBuilder::new(Arc::new(
                 functions::FunctionRegistry::with_builtins(),
@@ -24,6 +63,7 @@ impl MultiFileFeedBuilder {
             peak_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             started_sources: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             start_barrier: Arc::new(tokio::sync::Barrier::new(2)),
+            source_gate,
         }
     }
 }
@@ -42,6 +82,7 @@ pub(in crate::runtime::tests) struct TrackedFileSource {
     peak_sources: Arc<std::sync::atomic::AtomicUsize>,
     started_sources: Arc<std::sync::atomic::AtomicUsize>,
     start_barrier: Arc<tokio::sync::Barrier>,
+    source_gate: Option<Arc<SourceStartGate>>,
 }
 
 impl Source for TrackedFileSource {
@@ -54,6 +95,7 @@ impl Source for TrackedFileSource {
         let peak_sources = Arc::clone(&self.peak_sources);
         let started_sources = Arc::clone(&self.started_sources);
         let start_barrier = Arc::clone(&self.start_barrier);
+        let source_gate = self.source_gate.as_ref().map(Arc::clone);
         Ok(futures::stream::once(async move {
             let active = active_sources.fetch_add(1, Ordering::Relaxed) + 1;
             peak_sources.fetch_max(active, Ordering::Relaxed);
@@ -62,6 +104,10 @@ impl Source for TrackedFileSource {
                 tokio::time::timeout(std::time::Duration::from_secs(1), start_barrier.wait())
                     .await
                     .map_err(|_| VeinError::internal("scan did not start two readers concurrently"))?;
+            }
+            if let Some(source_gate) = source_gate {
+                source_gate.source_started();
+                futures::future::pending::<()>().await;
             }
             Ok(view)
         })
@@ -104,6 +150,7 @@ impl ExecutorBuilder for MultiFileFeedBuilder {
             peak_sources: Arc::clone(&self.peak_sources),
             started_sources: Arc::clone(&self.started_sources),
             start_barrier: Arc::clone(&self.start_barrier),
+            source_gate: self.source_gate.as_ref().map(Arc::clone),
         }))
     }
 

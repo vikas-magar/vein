@@ -52,6 +52,20 @@ fn registered_s3_config_accepts_its_native_aliases() {
     assert!(result.is_ok(), "native S3 aliases should reach OpenDAL config");
 }
 
+#[test]
+fn s3_uri_provider_reports_invalid_anonymous_options() {
+    let location = StorageLocation::uri("s3://example-bucket/data");
+    for key in ["anonymous", "allow_anonymous"] {
+        let error = OpenDalUriProvider::new()
+            .open_with_options(&location, &[(key.to_owned(), "sometimes".to_owned())])
+            .err()
+            .expect("invalid anonymous option rejected");
+        assert!(error
+            .to_string()
+            .contains("S3 anonymous option must be true or false"));
+    }
+}
+
 #[cfg(feature = "opendal-gcs")]
 #[test]
 fn gcs_service_config_is_constructible_from_a_bucket_uri() {

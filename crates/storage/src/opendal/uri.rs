@@ -120,7 +120,15 @@ impl OpenDalUriProvider {
                     "OpenDAL option '{key}' is fixed by the storage URI"
                 )));
             }
-            let key = if service == "s3" && key.eq_ignore_ascii_case("anonymous") {
+            let key = if service == "s3"
+                && (key.eq_ignore_ascii_case("anonymous")
+                    || key.eq_ignore_ascii_case("allow_anonymous"))
+            {
+                if !matches!(value.as_str(), "true" | "false") {
+                    return Err(VeinError::invalid_input(
+                        "S3 anonymous option must be true or false",
+                    ));
+                }
                 "skip_signature"
             } else {
                 key

@@ -93,7 +93,8 @@ async fn parallel_join_probe_combines_worker_local_aggregate_state() {
 
 #[tokio::test]
 async fn multi_file_scan_cancellation_releases_workers_and_channel_senders() {
-    let builder = Arc::new(MultiFileFeedBuilder::new());
+    let (builder, source_gate) = MultiFileFeedBuilder::with_blocked_sources();
+    let builder = Arc::new(builder);
     let runner = DefaultTaskExecutor::new(builder.clone());
     let mut task = task();
     let schema = int64_schema();
@@ -120,18 +121,21 @@ async fn multi_file_scan_cancellation_releases_workers_and_channel_senders() {
     );
     task.plan = plan_with_input(&task, input);
     let cancel = CancellationToken::new();
-    let cancel_worker = cancel.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        cancel_worker.cancel();
-    });
+    let mut execution = Box::pin(runner.execute(&task, cancel.clone()));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::select! {
+            _ = source_gate.wait_for(2) => {}
+            _ = &mut execution => panic!("scan completed before both workers were blocked"),
+        }
+    })
+    .await
+    .expect("two scan workers must start");
+    assert_eq!(builder.active_sources.load(Ordering::Relaxed), 2);
 
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        runner.execute(&task, cancel),
-    )
+    cancel.cancel();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), execution)
         .await
         .expect("cancelled scans must release bounded-channel senders");
-    assert!(result.is_err());
+    assert!(matches!(result, Err(VeinError::Cancelled)));
     assert_eq!(builder.active_sources.load(Ordering::Relaxed), 0);
 }

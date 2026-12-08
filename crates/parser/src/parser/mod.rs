@@ -588,19 +588,19 @@ mod tests {
 
     #[test]
     fn test_reports_lexical_error_at_start() {
-        let err = parse_query("@ FROM t").expect_err("test should fail");
+        let err = parse_query("^ FROM t").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 
     #[test]
     fn test_reports_lexical_error_at_end() {
-        let err = parse_query("FROM t |> SELECT name @").expect_err("test should fail");
+        let err = parse_query("FROM t |> SELECT name ^").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 
     #[test]
     fn test_reports_lexical_error_after_trailing_semicolon() {
-        let err = parse_query("FROM t |> SELECT name; @").expect_err("test should fail");
+        let err = parse_query("FROM t |> SELECT name; ^").expect_err("test should fail");
         assert!(matches!(err, ParseError::Lexical(_)));
     }
 

@@ -89,7 +89,7 @@ impl OpenDalServiceProvider for S3OpenDalProvider {
                     "duplicate S3 provider option '{canonical}'"
                 )));
             }
-            validate_value(canonical, value)?;
+            validate_value(key, canonical, value)?;
             seen.push(canonical.to_owned());
             if let Some((_, existing)) = configured
                 .options
@@ -243,8 +243,8 @@ fn canonical_key(key: &str) -> Option<&'static str> {
     })
 }
 
-fn validate_value(key: &str, value: &str) -> Result<()> {
-    let valid = match key {
+fn validate_value(input_key: &str, canonical_key: &str, value: &str) -> Result<()> {
+    let valid = match canonical_key {
         "disable_config_load"
         | "disable_ec2_metadata"
         | "skip_signature"
@@ -260,9 +260,15 @@ fn validate_value(key: &str, value: &str) -> Result<()> {
         _ => true,
     };
     if !valid {
-        return Err(VeinError::invalid_input(format!(
-            "invalid value for S3 provider option '{key}'"
-        )));
+        let message = if canonical_key == "skip_signature"
+            && (input_key.eq_ignore_ascii_case("anonymous")
+                || input_key.eq_ignore_ascii_case("allow_anonymous"))
+        {
+            "S3 anonymous option must be true or false".to_owned()
+        } else {
+            format!("invalid value for S3 provider option '{input_key}'")
+        };
+        return Err(VeinError::invalid_input(message));
     }
     Ok(())
 }
@@ -296,9 +302,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn s3_provider_builds_a_root_scoped_operator_without_embedded_credentials() {
+    fn s3_provider_builds_a_root_scoped_anonymous_operator_without_embedded_credentials() {
         let location = StorageLocation::uri("s3://vein-data/tpch/");
         let (identity, _) = S3OpenDalProvider::new()
+            .with_region("us-east-1")
+            .with_anonymous_access()
             .open(&location)
             .expect("build S3 operator");
         assert_eq!(identity, StorageLocation::uri("s3://vein-data/tpch"));

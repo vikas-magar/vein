@@ -53,7 +53,7 @@ test("Worker load and query messages preserve request IDs and exact Arrow byte r
   const ready = messages.at(-1).data;
   assert.deepEqual(engines[0].paths, ["part/part.parquet"]);
   assert.deepEqual(ready, { requestId: 1, type: "ready", fileCount: 1, totalBytes: 3, directoryName: "tpch", tableNames: ["part"],
-    storageConnections: ["tpch"],
+    storageConnections: ["tpch"], secretNames: [],
     ioStatistics: { readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0 } });
   const registration = messages.find(({ data }) => data.progress?.stage === "registering");
   assert.deepEqual(registration.data.progress, { stage: "registering", completed: 1, total: 1 });
@@ -82,7 +82,7 @@ test("Worker passes a hosted storage manifest to the engine without listing a bu
   assert.deepEqual(engines[0].manifest, {location, manifest: JSON.stringify(manifest)});
   assert.deepEqual(messages.at(-1).data, {
     requestId: 7, type: "ready", fileCount: 1, totalBytes: 2670, directoryName: "TPCH",
-    tableNames: ["nation"], storageConnections: ["tpch"],
+    tableNames: ["nation"], storageConnections: ["tpch"], secretNames: [],
     ioStatistics: {readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0}
   });
 });
