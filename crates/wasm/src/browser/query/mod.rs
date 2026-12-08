@@ -18,8 +18,13 @@ impl BrowserEngine {
     pub async fn start_query(&mut self, query: &str, packet_limit: u32) -> Result<String, JsValue> {
         if packet_limit == 0 { return Err(js_error(VeinError::invalid_input("IPC packet limit must be positive"))); }
         if self.active_control.borrow().is_some() { return Err(js_error(VeinError::invalid_input("a browser query is already active"))); }
-        let prepared = self.query_engine()?.prepare(query).await.map_err(js_error)?;
-        let handle = prepared.start().map_err(js_error)?;
+        let engine = self.query_engine()?;
+        let handle = match engine.prepare_statement(query).await.map_err(js_error)? {
+            engine::local::PreparedStatement::Connection(handle) => handle,
+            engine::local::PreparedStatement::Query(prepared) => {
+                prepared.start().map_err(js_error)?
+            }
+        };
         if handle.kind() == QueryKind::Write {
             return Err(js_error(VeinError::unsupported("browser query transport supports row results only", None)));
         }

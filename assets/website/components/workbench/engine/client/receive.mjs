@@ -1,5 +1,8 @@
+import {settleSecretChange} from "./secrets.mjs";
+
 export async function receiveEngineMessage(client, worker, data) {
     if (client.worker !== worker) return;
+    if (settleSecretChange(client, data)) return;
     if (client.inspection.receive(data)) {
         if (data.fatal) client.fail(data.message, true);
         return;
@@ -32,7 +35,9 @@ export async function receiveEngineMessage(client, worker, data) {
             dataset: Object.freeze({
                 id: client.loadingSourceId, name: data.directoryName, files: data.fileCount,
                 bytes: data.totalBytes, tables: Object.freeze(data.tableNames)
-            })
+            }),
+            storageConnections: Object.freeze(data.storageConnections ?? []),
+            secretNames: Object.freeze(data.secretNames ?? [])
         });
     }
     if (data.type === "error") {
@@ -120,17 +125,21 @@ async function receiveCompletion(client, data) {
         };
         if (table) {
             try {
-                client.update({
-                    phase: "ready", message: "Query completed", error: "", progress: null,
-                    result: {...metrics, table, reservationId: data.requestId}
-                });
+        client.update({
+            phase: "ready", message: "Query completed", error: "", progress: null,
+            result: {...metrics, table, reservationId: data.requestId},
+            storageConnections: Object.freeze(data.storageConnections ?? client.state.storageConnections ?? [])
+        });
                 client.resultRetention.retainUnclaimed(data.requestId, client.state.result);
             } finally {
                 collector.release();
             }
         } else {
             collector.release();
-            client.update({phase: "ready", message: "Query streamed", error: "", progress: null, result: null});
+            client.update({
+                phase: "ready", message: "Query streamed", error: "", progress: null, result: null,
+                storageConnections: Object.freeze(data.storageConnections ?? client.state.storageConnections ?? [])
+            });
             await completion?.(metrics);
         }
     } catch (cause) {

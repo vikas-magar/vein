@@ -6,6 +6,7 @@ export function initialEngineState() {
     operation: null,
     dataset: null,
     result: null,
+    secretNames: [],
     progress: null,
   };
 }

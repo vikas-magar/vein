@@ -15,6 +15,7 @@ functions = { path = "../functions" }
 types = { path = "../types" }
 arrow = { workspace = true }
 async-trait = { workspace = true }
+binder = { path = "../binder" }
 async-stream = "0.3"
 bytes = { workspace = true }
 error = { path = "../error" }

@@ -77,6 +77,8 @@ export interface EngineSnapshot {
     message: string;
     error: string;
     dataset: Dataset | null;
+    storageConnections?: readonly string[];
+    secretNames?: readonly string[];
     result: QueryResult | null;
     progress?: OperationProgress | null;
 }

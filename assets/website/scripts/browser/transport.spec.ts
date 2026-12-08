@@ -95,6 +95,18 @@ test("streams Q10-shaped results larger than two output batches", async ({ page 
     "customer",
   );
   try {
+    await page.addInitScript(() => {
+      const Original = window.Worker;
+      window.Worker = class extends Original {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener("error", event => Object.assign(window, { workerError: {
+            message: event.message, filename: event.filename, line: event.lineno,
+            stack: (event.error as Error | undefined)?.stack,
+          } }));
+        }
+      };
+    });
     await addParquetTable(
       q10Directory,
       "orders",
@@ -129,6 +141,7 @@ test("streams Q10-shaped results larger than two output batches", async ({ page 
       .toMatch(/^(completed|failed)$/);
     const state = await results.getAttribute("data-state");
     const error = state === "failed" ? await page.locator(".ide-error").innerText() : "";
+    console.log("workerError", await page.evaluate(() => (window as unknown as {workerError?: unknown}).workerError));
     expect(state, error).toBe("completed");
     await expect(page.getByRole("grid")).toHaveAttribute("aria-rowcount", String(rows + 1));
     const summary = await page.getByRole("group", { name: "Result summary", exact: true }).innerText();

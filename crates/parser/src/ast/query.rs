@@ -1,8 +1,8 @@
 use crate::ast::pipe_op::PipeOperator;
+use crate::connection::ConnectionStatement;
 use std::borrow::Cow;
 
-/// A parsed top-level statement: either a plain query or an `EXPLAIN`-wrapped
-/// query that should be planned but not executed.
+/// A parsed top-level query or SQL-managed connection statement.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum QueryNode<'a> {
     /// A plain query to execute.
@@ -17,6 +17,8 @@ pub enum QueryNode<'a> {
         #[serde(borrow)]
         query: Box<Query<'a>>,
     },
+    /// A SQL-managed storage connection statement.
+    Connection(ConnectionStatement),
 }
 
 /// A parsed query: a source and a pipe pipeline.
@@ -32,7 +34,7 @@ pub struct Query<'a> {
     pub pipes: Vec<PipeOperator<'a>>,
 }
 
-/// The left-hand side of a query: a table, object store, or subquery.
+/// The left-hand side of a query: a table, object store, connection path, or subquery.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TableSource<'a> {
     /// A base table reference. The name is a borrow of the input for simple
@@ -62,6 +64,31 @@ pub enum TableSource<'a> {
         /// The inner query.
         #[serde(borrow)]
         query: Box<Query<'a>>,
+        /// The optional alias.
+        #[serde(borrow)]
+        alias: Option<&'a str>,
+    },
+    /// A path resolved relative to a named storage connection.
+    Connection {
+        /// The registered connection name.
+        #[serde(borrow)]
+        name: Cow<'a, str>,
+        /// The path relative to the connection root.
+        path: &'a str,
+        /// Options overriding the connection defaults for this source.
+        #[serde(borrow)]
+        inline_options: Vec<(&'a str, &'a str)>,
+        /// The optional alias.
+        #[serde(borrow)]
+        alias: Option<&'a str>,
+    },
+    /// A file set resolved relative to a named storage connection.
+    Files {
+        /// The registered connection name.
+        #[serde(borrow)]
+        name: Cow<'a, str>,
+        /// The path relative to the connection root.
+        path: &'a str,
         /// The optional alias.
         #[serde(borrow)]
         alias: Option<&'a str>,

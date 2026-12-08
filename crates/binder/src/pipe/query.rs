@@ -19,20 +19,28 @@ use crate::pipe::relational::{
     bind_aggregate, bind_distinct, bind_join, bind_qualify, bind_select, bind_where,
 };
 
-use crate::traits::{BoundQuery, FunctionRegistry, LogicalBinder};
+use crate::traits::{BoundQuery, ExternalSourceResolver, FunctionRegistry, LogicalBinder};
 use async_trait::async_trait;
 use std::sync::Arc;
+use storage::{CONNECTION_REVISION_OPTION, CONNECTION_REVISION_PROPERTY};
 
 /// Binds SQL query clauses into LogicalPlans
 pub struct QueryBinder {
     catalog: Arc<dyn CatalogProvider>,
     functions: Arc<dyn FunctionRegistry>,
+    external_sources: Option<Arc<dyn ExternalSourceResolver>>,
 }
 
 impl QueryBinder {
     /// Creates a new QueryBinder with the required dependencies
     pub fn new(catalog: Arc<dyn CatalogProvider>, functions: Arc<dyn FunctionRegistry>) -> Self {
-        Self { catalog, functions }
+        Self { catalog, functions, external_sources: None }
+    }
+
+    /// Installs the adapter used to inspect explicit object URLs.
+    pub fn with_external_source_resolver(mut self, resolver: Arc<dyn ExternalSourceResolver>) -> Self {
+        self.external_sources = Some(resolver);
+        self
     }
 
     /// Access the underlying table catalog.
@@ -41,6 +49,13 @@ impl QueryBinder {
     }
     /// Access the same function catalog used to resolve query expressions.
     pub fn functions(&self) -> &Arc<dyn FunctionRegistry> { &self.functions }
+
+    /// Lists the configured storage connections visible to query authors.
+    pub fn storage_connections(&self) -> Vec<String> {
+        self.external_sources
+            .as_ref()
+            .map_or_else(Vec::new, |resolver| resolver.connection_names())
+    }
 }
 
 #[async_trait]
@@ -68,11 +83,21 @@ impl LogicalBinder for QueryBinder {
         let planning_session = self.catalog.begin_planning_session().await?;
         let session_us = session_started.elapsed().as_micros() as u64;
         let binding_started = common::time::Instant::now();
-        let mut context =
-            BinderContext::with_planning_session(catalog_ref, functions_ref, planning_session);
+        let mut context = BinderContext::with_resolvers(
+            catalog_ref,
+            functions_ref,
+            planning_session,
+            self.external_sources.as_deref(),
+        );
         let mut scopes = ScopeStack::new();
 
         let plan = match node {
+            QueryNode::Connection(_) => {
+                return Err(error::VeinError::unsupported(
+                    "SQL-managed connection statements must be dispatched by the local engine",
+                    None,
+                ));
+            }
             QueryNode::Plain { query } => {
                 bind_query_internal(query, &mut context, &mut scopes).await?
             }
@@ -207,75 +232,81 @@ pub async fn bind_source<'a>(
                 schema: Box::new(VeinSchema { fields }),
             })
         }
-        TableSource::ObjectStore {
-            url,
-            inline_options,
-            alias,
-        } => {
-            let mut options: Vec<(String, String)> = inline_options
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
-            let table = context.resolve_table(url).await;
-
-            let (schema, files, detected_format, source_metadata) = match table {
-                Ok(tbl) => (
-                    tbl.schema.clone(),
-                    tbl.files.clone(),
-                    tbl.data_file_format.as_ref().map(ToString::to_string),
-                    Some(tbl),
-                ),
-                Err(_error)
-                if options
-                    .iter()
-                    .any(|(key, _)| key.eq_ignore_ascii_case("format")) =>
-                    {
-                        (
-                            Arc::new(VeinSchema { fields: vec![] }),
-                            vec![url.to_string()],
-                            None,
-                            None,
-                        )
-                    }
-                Err(error) => return Err(error),
+        TableSource::ObjectStore { url, inline_options, alias } => {
+            let options = source_options(inline_options);
+            let table = match context.external_sources {
+                Some(resolver) => resolver.resolve(url, &options).await?,
+                None => context.resolve_table(url).await?,
             };
-
-            let mut columns = Vec::with_capacity(schema.fields.len());
-            for field in &schema.fields {
-                let mut bound_field = field.as_ref().clone();
-                bound_field.id = context.next_id();
-                bound_field.qualifier = alias
-                    .map(|a| a.to_string())
-                    .or_else(|| Some(url.to_string()));
-                columns.push(std::sync::Arc::new(bound_field));
-            }
-
-            let qualifier = alias
-                .map(|a| a.to_string())
-                .or_else(|| Some(url.to_string()));
-            scopes.push(Scope {
-                columns: columns.clone(),
-                aliases: vec![qualifier.clone().unwrap_or_default()],
-            });
-
-            if let Some(fmt) = detected_format
-                && !options
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case("format"))
-            {
-                options.push(("format".to_string(), fmt));
-            }
-
-            Ok(LogicalPlan::ExternalScan {
-                url: url.to_string(),
-                options,
-                files,
-                source_metadata,
-                schema: Box::new(VeinSchema { fields: columns }),
-            })
+            Ok(bind_external_table(url, *alias, options, table, context, scopes))
+        }
+        TableSource::Connection { name, path, inline_options, alias } => {
+            let resolver = context.external_sources.ok_or_else(|| {
+                error::VeinError::unsupported("relative storage sources require a connection registry", None)
+            })?;
+            let options = connection_options(name, inline_options)?;
+            let table = resolver.resolve_connection(name, path, &options).await?;
+            Ok(bind_external_table(name, *alias, options, table, context, scopes))
+        }
+        TableSource::Files { name, path, alias } => {
+            let resolver = context.external_sources.ok_or_else(|| {
+                error::VeinError::unsupported("files() requires a connection registry", None)
+            })?;
+            let table = resolver.resolve_files(name, path).await?;
+            let options = connection_options(name, &[])?;
+            Ok(bind_external_table("files", *alias, options, table, context, scopes))
         }
     }
 }
+
+fn source_options(options: &[(&str, &str)]) -> Vec<(String, String)> {
+    options.iter().map(|(key, value)| ((*key).into(), (*value).into())).collect()
+}
+
+fn connection_options(name: &str, options: &[(&str, &str)]) -> Result<Vec<(String, String)>> {
+    if options.iter().any(|(key, _)| key.eq_ignore_ascii_case("connection")) {
+        return Err(error::VeinError::invalid_input("the source reference already selects a connection"));
+    }
+    let mut options = source_options(options);
+    options.push(("connection".into(), name.into()));
+    Ok(options)
+}
+
+fn bind_external_table(
+    source: &str,
+    alias: Option<&str>,
+    mut options: Vec<(String, String)>,
+    table: Arc<plan::TableMetadata>,
+    context: &mut BinderContext<'_>,
+    scopes: &mut ScopeStack,
+) -> LogicalPlan {
+    if let Some(revision) = table.properties.get(CONNECTION_REVISION_PROPERTY) {
+        options.push((CONNECTION_REVISION_OPTION.into(), revision.clone()));
+    }
+    let qualifier = alias.unwrap_or(source);
+    let columns: Vec<_> = table.schema.fields.iter().map(|field| {
+        let mut field = field.as_ref().clone();
+        field.id = context.next_id();
+        field.qualifier = Some(qualifier.into());
+        Arc::new(field)
+    }).collect();
+    scopes.push(Scope { columns: columns.clone(), aliases: vec![qualifier.into()] });
+
+    if let Some(format) = table.data_file_format.as_ref()
+        && !options.iter().any(|(key, _)| key.eq_ignore_ascii_case("format"))
+    {
+        options.push(("format".into(), format.to_string()));
+    }
+
+    LogicalPlan::ExternalScan {
+        url: source.into(),
+        options,
+        files: table.files.clone(),
+        source_metadata: Some(table),
+        schema: Box::new(VeinSchema { fields: columns }),
+    }
+}
+
 
 /// Binds a sequence of PipeOperators against an existing LogicalPlan
 pub async fn bind_pipeline<'a>(

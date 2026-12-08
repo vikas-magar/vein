@@ -2,6 +2,8 @@
 
 mod builder;
 mod components;
+mod connection;
+mod file_listing;
 mod engine;
 mod inspection;
 mod prepare;
@@ -14,6 +16,8 @@ pub use adaptive::{AdaptiveBoundary, AdaptiveCheckpointPolicy, CheckpointCostMod
 pub use builder::LocalEngineBuilder;
 pub use components::LocalEngineComponents;
 pub use engine::LocalQueryEngine;
+pub use file_listing::FileListingScanProvider;
+pub use prepare::PreparedStatement;
 pub use query::{query_statistics_context, LocalQuery, LocalResultStream};
 
 #[cfg(test)]

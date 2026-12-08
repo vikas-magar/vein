@@ -393,6 +393,7 @@ impl<'a> Lexer<'a> {
             '.' => TokenKind::Dot,
             ';' => TokenKind::Semicolon,
             ':' => TokenKind::Colon,
+            '@' => TokenKind::At,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
             '[' => TokenKind::LBracket,

@@ -4,17 +4,23 @@ import {Documents} from "./documents";
 import type {EngineSnapshot, HistoryEntry, ResultOrigin} from "./contracts";
 import {captureResultOrigin} from "../results/origin";
 
+export const DEFAULT_S3_SAMPLE = {
+    manifestUrl: assetUrl("samples/tpch-manifest.json"),
+    name: "TPC-H public sample",
+};
+
 /** Page-lifetime owner. React panels may mount/unmount without destroying this session. */
 export class WorkspaceSession {
     readonly documents = new Documents();
     history: HistoryEntry[] = [];
     snapshot: EngineSnapshot = {
         phase: "idle", message: "Open a data directory to begin",
-        error: "", dataset: null, result: null
+        error: "", dataset: null, result: null, secretNames: []
     };
     private listeners = new Set<() => void>();
     private client: EngineClient;
     private files: File[] = [];
+    private s3Sample: {location?: string; manifestUrl: string; name?: string} | null = null;
     private sourceSequence = 0;
     private sourceId = "";
     private pending: { id: string; query: string; origin: ResultOrigin; requestId: number | null } | null = null;
@@ -35,6 +41,8 @@ export class WorkspaceSession {
 
     getSnapshot = () => this.snapshot;
     inspect = (query: string, prefix = query) => this.client.inspection.inspect(query, prefix);
+    setSecret = (name: string, value: string) => this.client.setSecret(name, value);
+    removeSecret = (name: string) => this.client.removeSecret(name);
     subscribe = (listener: () => void) => {
         this.listeners.add(listener);
         return () => {
@@ -46,16 +54,28 @@ export class WorkspaceSession {
             execution: "stopped", error: "Execution stopped because the data directory changed.",
         });
         this.files = files;
+        this.s3Sample = null;
         this.pending = null;
         this.awaitingLoad = false;
         this.sourceId = `selection:${++this.sourceSequence}`;
         this.client.load(files, this.sourceId);
     };
+    loadS3Sample = (sample: {location?: string; manifestUrl: string; name?: string}) => {
+        if (this.pending) this.documents.patch(this.pending.id, {
+            execution: "stopped", error: "Execution stopped because the data source changed.",
+        });
+        this.files = [];
+        this.s3Sample = sample;
+        this.pending = null;
+        this.awaitingLoad = false;
+        this.sourceId = `s3-sample:${++this.sourceSequence}:${sample.manifestUrl}`;
+        this.client.loadS3Sample(sample, this.sourceId);
+    };
     run = (id: string, queryOverride?: string, statementNumber?: number) => {
         const document = this.documents.get(id);
         const query = queryOverride ?? document?.text;
         if (!document || !query?.trim() || ["running", "loading"].includes(this.snapshot.phase)) return false;
-        if (!this.files.length && !this.client.worker) return false;
+        if (!this.files.length && !this.s3Sample && !this.client.worker) return false;
         const pending = {
             id,
             query,
@@ -72,9 +92,11 @@ export class WorkspaceSession {
             if (started) pending.requestId = this.client.requestId;
             return started;
         }
-        if (this.files.length) {
+        if (this.files.length || this.s3Sample) {
             this.awaitingLoad = true;
-            const started = this.client.load(this.files, this.sourceId);
+            const started = this.s3Sample
+                ? this.client.loadS3Sample(this.s3Sample, this.sourceId)
+                : this.client.load(this.files, this.sourceId);
             if (started) pending.requestId = this.client.requestId;
             return started;
         }

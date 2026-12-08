@@ -4,6 +4,9 @@
 
 #[cfg(target_arch = "wasm32")]
 mod runtime;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "runtime/sample_storage.rs"]
+mod sample_storage;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod scheduling;

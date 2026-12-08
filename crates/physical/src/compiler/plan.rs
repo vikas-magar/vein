@@ -497,8 +497,8 @@ impl PipelineCompiler {
                 url,
                 options,
                 files,
+                source_metadata,
                 schema,
-                ..
             } => {
                 let data_file_format = options
                     .iter()
@@ -521,11 +521,25 @@ impl PipelineCompiler {
                         value: value.clone(),
                     })
                     .collect();
+                let storage_metadata = source_metadata
+                    .as_ref()
+                    .map(|metadata| metadata.storage_metadata.clone())
+                    .unwrap_or_default();
+                if !storage_metadata.is_empty() && storage_metadata.len() != paths.len() {
+                    return Err(VeinError::planning(
+                        format!(
+                            "external source has {} storage snapshots for {} scan files",
+                            storage_metadata.len(),
+                            paths.len()
+                        ),
+                        None,
+                    ));
+                }
                 Self::file_source(
                     paths,
                     data_file_format,
                     format_options,
-                    Vec::new(),
+                    storage_metadata,
                     (**schema).clone(),
                     None,
                     None,

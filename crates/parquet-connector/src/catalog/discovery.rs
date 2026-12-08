@@ -29,19 +29,24 @@ pub(super) async fn discover(
         return Ok(CatalogFiles { paths, manifest: Some(manifest) });
     }
 
-    let mut paths = storage
-        .list(table_path)
-        .try_collect::<Vec<_>>()
-        .await?;
-    paths.retain(is_visible_parquet_file);
-    paths.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-    paths.dedup();
+    let paths = list_visible_parquet_files(storage, table_path).await?;
     if paths.is_empty() {
         return Err(VeinError::not_found(format!(
             "no Parquet files found for table '{table}'"
         )));
     }
     Ok(CatalogFiles { paths, manifest: None })
+}
+
+pub(super) async fn list_visible_parquet_files(
+    storage: &dyn ReadStorage,
+    prefix: &StorageObjectPath,
+) -> Result<Vec<StorageObjectPath>> {
+    let mut paths = storage.list(prefix).try_collect::<Vec<_>>().await?;
+    paths.retain(is_visible_parquet_file);
+    paths.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    paths.dedup();
+    Ok(paths)
 }
 
 pub(super) async fn read_manifest(
@@ -88,8 +93,10 @@ fn is_visible_parquet_file(path: &StorageObjectPath) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_visible_parquet_file;
-    use storage::StorageObjectPath;
+    use super::{is_visible_parquet_file, list_visible_parquet_files};
+    use bytes::Bytes;
+    use storage::{ReadStorageFactory, StorageLocation, StorageObjectPath};
+    use storage::memory::MemoryReadStorageFactory;
 
     #[test]
     fn listing_filters_hidden_paths_and_non_parquet_files() {
@@ -99,5 +106,22 @@ mod tests {
         for path in ["table/a.parquet", "table/nested/b.PARQUET"] {
             assert!(is_visible_parquet_file(&StorageObjectPath::new(path)));
         }
+    }
+
+    #[tokio::test]
+    async fn prefix_listing_keeps_nested_parquet_files_and_excludes_siblings() {
+        let location = StorageLocation::uri("s3://bucket");
+        let factory = MemoryReadStorageFactory::new(location.clone(), [
+            (StorageObjectPath::new("events/a.parquet"), Bytes::new()),
+            (StorageObjectPath::new("events/nested/b.PARQUET"), Bytes::new()),
+            (StorageObjectPath::new("events_2024/sibling.parquet"), Bytes::new()),
+            (StorageObjectPath::new("events/_metadata.parquet"), Bytes::new()),
+        ]).expect("memory storage");
+        let storage = factory.open(&location).expect("open memory storage");
+        let files = list_visible_parquet_files(&*storage, &StorageObjectPath::new("events"))
+            .await.expect("list prefix");
+        assert_eq!(files.iter().map(StorageObjectPath::as_str).collect::<Vec<_>>(), [
+            "events/a.parquet", "events/nested/b.PARQUET",
+        ]);
     }
 }

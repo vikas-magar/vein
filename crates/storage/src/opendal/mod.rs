@@ -3,11 +3,21 @@
 mod dispatch;
 mod listing;
 mod metadata;
+mod provider;
 
 #[cfg(feature = "opendal-fs")]
 mod filesystem;
 #[cfg(feature = "opendal-fs")]
 pub use filesystem::OpenDalReadStorageFactory;
+#[cfg(feature = "opendal-fs")]
+pub use filesystem::FilesystemOpenDalProvider;
+
+#[cfg(feature = "opendal-s3")]
+mod s3;
+#[cfg(feature = "opendal-s3")]
+pub use s3::S3OpenDalProvider;
+
+pub use provider::{OpenDalReadStorageProviderFactory, OpenDalServiceProvider};
 
 #[cfg(test)]
 mod tests;

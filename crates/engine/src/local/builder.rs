@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use binder::QueryBinder;
+use binder::ExternalSourceResolver;
 use exec::factory::TaskExecutorBuilder;
 use exec::runtime::TaskExecutor;
 use exec::spill::SpillStorageFactory;
@@ -12,13 +13,15 @@ use super::{LocalEngineComponents, LocalQueryEngine};
 pub struct LocalEngineBuilder {
     components: LocalEngineComponents,
     spill_storage_factory: Option<Arc<dyn SpillStorageFactory>>,
+    external_source_resolver: Option<Arc<dyn ExternalSourceResolver>>,
+    connection_registry: Option<Arc<storage::ConnectionRegistry>>,
 }
 
 impl LocalEngineBuilder {
     /// Creates a builder that requires explicit catalog, storage, optimizer,
     /// planner, functions, and scan-provider implementations.
     pub fn new(components: LocalEngineComponents) -> Self {
-        Self { components, spill_storage_factory: None }
+        Self { components, spill_storage_factory: None, external_source_resolver: None, connection_registry: None }
     }
 
     /// Installs query-scoped spill storage without replacing the engine's other providers.
@@ -27,10 +30,22 @@ impl LocalEngineBuilder {
         self
     }
 
+    /// Installs a format adapter for explicit external object URLs.
+    pub fn with_external_source_resolver(mut self, resolver: Arc<dyn ExternalSourceResolver>) -> Self {
+        self.external_source_resolver = Some(resolver);
+        self
+    }
+
+    /// Installs the session registry used for SQL-managed connections and relative sources.
+    pub fn with_connection_registry(mut self, registry: Arc<storage::ConnectionRegistry>) -> Self {
+        self.connection_registry = Some(registry);
+        self
+    }
+
     /// Constructs orchestration and a task executor using the same metadata
     /// cache exposed by the injected catalog.
     pub fn build(self) -> LocalQueryEngine {
-        let Self { components, spill_storage_factory } = self;
+        let Self { components, spill_storage_factory, external_source_resolver, connection_registry } = self;
         let LocalEngineComponents {
             catalog,
             functions,
@@ -60,8 +75,20 @@ impl LocalEngineBuilder {
             task_executor = task_executor.with_spill_storage_factory(factory);
         }
         let executor: Arc<dyn TaskExecutor> = Arc::new(task_executor.build());
+        let mut binder = QueryBinder::new(catalog, function_catalog);
+        let connection_sources = connection_registry.map(|registry| {
+            Arc::new(super::connection::ConnectionSources::new(registry, external_source_resolver.clone()))
+        });
+        let resolver = if let Some(sources) = &connection_sources {
+            Some(Arc::clone(sources) as Arc<dyn ExternalSourceResolver>)
+        } else {
+            external_source_resolver
+        };
+        if let Some(resolver) = resolver {
+            binder = binder.with_external_source_resolver(resolver);
+        }
         LocalQueryEngine {
-            binder: QueryBinder::new(catalog, function_catalog),
+            binder,
             optimizer,
             planner,
             adaptive_policy,
@@ -69,6 +96,7 @@ impl LocalEngineBuilder {
             write_storage,
             statistics_provider,
             runtime_statistics,
+            connection_sources,
         }
     }
 }

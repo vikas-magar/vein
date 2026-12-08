@@ -16,6 +16,7 @@ pub mod memory;
 pub mod opendal;
 
 pub use read::{
+    ConnectionInfo, ConnectionRegistry, ProviderOptionValue, CONNECTION_REVISION_OPTION, CONNECTION_REVISION_PROPERTY,
     ReadStorage, ReadStorageFactory, StorageFileMetadata, StorageLocation,
     StorageObjectIdentity, StorageObjectPath, StorageObjectVersion, StorageTimestamp,
 };

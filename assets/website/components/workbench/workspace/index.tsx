@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useState} from "react";
-import {getWorkspaceSession} from "./session";
+import {DEFAULT_S3_SAMPLE, getWorkspaceSession} from "./session";
 import {WorkspaceContext} from "./hooks";
 import {WorkspaceLayout} from "../layout/controller";
 import WorkspaceDock from "../layout/dock";
@@ -29,7 +29,8 @@ export default function Workspace() {
     });
     const {value, directoryInput, run} = useWorkspaceActions(session, layout);
     useEffect(() => {
-        if (!layout.getActive()) layout.open("Welcome.vein", "FROM lineitem\n|> AGGREGATE count(*) AS row_count", "welcome");
+        if (!layout.getActive()) layout.open("Welcome.vein", "FROM nation\n|> AGGREGATE count(*) AS row_count", "welcome");
+        if (session.snapshot.phase === "idle") session.loadS3Sample(DEFAULT_S3_SAMPLE);
 
         function shortcut(event: KeyboardEvent) {
             if (event.defaultPrevented || !(event.ctrlKey || event.metaKey)) return;

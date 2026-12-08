@@ -6,6 +6,8 @@ import {ResultMemoryBudget} from "../results/memory-budget.mjs";
 import {receiveEngineMessage} from "./client/receive.mjs";
 import {ClientResultRetention} from "./client/result-retention.mjs";
 import {initialEngineState} from "./client/state.mjs";
+import {requestSecretChange} from "./client/secrets.mjs";
+import {cancelEngineClient, stopEngineClient} from "./client/lifecycle.mjs";
 
 // One owner for Worker lifetime, request identity, and query state.
 export class EngineClient {
@@ -27,6 +29,8 @@ export class EngineClient {
         });
         this.worker = null;
         this.requestId = 0;
+        this.secretRequestSequence = 0;
+        this.secretRequests = new Map();
         this.executionId = null;
         this.activeQueryRequestId = null;
         this.streamCompletion = null;
@@ -53,8 +57,12 @@ export class EngineClient {
         this.cancelRequested = false;
         this.loadingSourceId = sourceId ?? `selection:${requestId}`;
         try {
-            const entries = tableFiles(files);
-            const directoryName = entries[0].file.webkitRelativePath.split("/")[0];
+            const payload = files?.s3Sample
+                ? {s3Sample: files.s3Sample, directoryName: files.s3Sample.name ?? "S3 sample"}
+                : (() => {
+                    const entries = tableFiles(files);
+                    return {entries, directoryName: entries[0].file.webkitRelativePath.split("/")[0]};
+                })();
             const worker = this.workerFactory();
             this.worker = worker;
             worker.onmessage = ({data}) => this.receive(worker, data);
@@ -66,13 +74,20 @@ export class EngineClient {
             worker.onmessageerror = () => {
                 if (this.worker === worker) this.fail("The browser could not read an engine message. Open the data directory again.", true);
             };
-            worker.postMessage({type: "load", entries, directoryName, wasmModuleUrl: this.wasmModuleUrl, requestId});
+            worker.postMessage({type: "load", ...payload, wasmModuleUrl: this.wasmModuleUrl, requestId});
             return true;
         } catch (cause) {
             this.fail(`Could not start the browser engine: ${cause.message ?? cause}`, true);
             return false;
         }
     }
+
+    loadS3Sample(sample, sourceId) {
+        return this.load({s3Sample: sample}, sourceId ?? `s3-sample:${sample.location}`);
+    }
+
+    setSecret(name, value) { return requestSecretChange(this, "set-secret", name, value); }
+    removeSecret(name) { return requestSecretChange(this, "remove-secret", name); }
 
   /** `consumeBatch` is awaited before ACK; it must finish using the batch before returning. */
     run(query, {consumeBatch, onComplete} = {}) {
@@ -143,46 +158,8 @@ export class EngineClient {
         });
     }
 
-  cancel(requestId = this.requestId) {
-    if (requestId !== this.requestId) return false;
-    if (this.state.phase === "running" && this.worker) {
-        if (requestId !== this.activeQueryRequestId) return false;
-        if (this.cancelRequested) return true;
-            this.cancelRequested = true;
-            try {
-                this.worker.postMessage({type: "cancel-query", requestId, executionId: this.executionId});
-                this.update({message: "Stopping query…"});
-            } catch (cause) {
-                this.fail(`Could not cancel the query: ${cause.message ?? cause}`);
-            }
-            return true;
-        }
-        if (this.state.phase === "loading") {
-            this.stopWorker();
-            this.update({...initialEngineState(), message: "Stopped. Reopen the data directory to continue."});
-            return true;
-        }
-        this.stopWorker();
-        this.update({...initialEngineState(), message: "Stopped. Reopen the data directory to continue."});
-        return true;
-    }
-
-    stopWorker() {
-        this.releaseRetainedResult();
-        this.collector?.release();
-        this.collector = null;
-        this.executionId = null;
-        this.activeQueryRequestId = null;
-        this.cancelRequested = false;
-        this.streamCompletion = null;
-        this.inspection.cancel();
-        if (!this.worker) return;
-        this.worker.onmessage = null;
-        this.worker.onerror = null;
-        this.worker.onmessageerror = null;
-        this.worker.terminate();
-        this.worker = null;
-    }
+    cancel(requestId = this.requestId) { return cancelEngineClient(this, requestId); }
+    stopWorker() { stopEngineClient(this); }
 
     dispose() {
         this.stopWorker();

@@ -17,6 +17,7 @@ physical = { path = "../physical" }
 plan = { path = "../plan" }
 storage = { path = "../storage", default-features = false }
 async-stream = "0.3"
+async-trait.workspace = true
 flume = "0.12"
 futures = { workspace = true }
 tracing = { workspace = true }
@@ -26,6 +27,5 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 types = { path = "../types" }
-async-trait.workspace = true
 tempfile = "3"
 storage = { path = "../storage", features = ["opendal-fs"] }

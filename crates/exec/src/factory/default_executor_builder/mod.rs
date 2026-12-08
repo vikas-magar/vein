@@ -21,6 +21,14 @@ use storage::{ReadStorage, ReadStorageFactory, StorageLocation};
 /// Maximum number of root-scoped read handles retained by one executor.
 const STORAGE_HANDLE_CACHE_CAPACITY: usize = 64;
 
+#[derive(Hash, PartialEq, Eq)]
+struct StorageHandleKey {
+    location: StorageLocation,
+    connection: Option<String>,
+    options: Vec<(String, String)>,
+    connection_revision: Option<u64>,
+}
+
 /// Builds concrete pipeline stages while delegating file work to registered providers.
 pub struct DefaultExecutorBuilder {
     registry: Arc<FunctionRegistry>,
@@ -32,5 +40,5 @@ pub struct DefaultExecutorBuilder {
     runtime_statistics: RuntimeStatisticsStore,
     scan_providers: ScanProviderRegistry,
     read_storage_factory: Option<Arc<dyn ReadStorageFactory>>,
-    storages: Mutex<HashMap<StorageLocation, Arc<dyn ReadStorage>>>,
+    storages: Mutex<HashMap<StorageHandleKey, Arc<dyn ReadStorage>>>,
 }

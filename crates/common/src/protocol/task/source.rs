@@ -47,7 +47,7 @@ pub struct FileScanTask {
     pub storage_metadata: Vec<StorageFileMetadata>,
     /// Identifier of the registered reader for these files.
     pub data_file_format: DataFileFormatId,
-    /// Reader-specific settings. The registered provider validates and interprets these values.
+    /// Provider and reader options selected for this scan.
     #[serde(default)]
     pub format_options: Vec<KeyValue>,
     /// Best-effort output encoding requests addressed to projected columns.

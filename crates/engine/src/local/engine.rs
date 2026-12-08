@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use catalog::AnalyzedTableStatistics;
-use common::Result;
+use common::{Result, VeinError};
 use common::statistics::analysis::{
     StatisticsAnalysisProvider, analyze_table as analyze_statistics_table,
 };
@@ -23,9 +23,31 @@ pub struct LocalQueryEngine {
     pub(in crate::local) write_storage: Arc<dyn WriteStorage>,
     pub(in crate::local) statistics_provider: Arc<dyn StatisticsAnalysisProvider>,
     pub(in crate::local) runtime_statistics: RuntimeStatisticsStore,
+    pub(in crate::local) connection_sources: Option<Arc<super::connection::ConnectionSources>>,
 }
 
 impl LocalQueryEngine {
+    /// Registers a session secret without exposing its value in query text or logs.
+    pub fn set_secret(&self, name: &str, value: &str) -> Result<()> {
+        self.connection_sources.as_ref().ok_or_else(|| {
+            VeinError::unsupported("this session does not have a connection registry", None)
+        })?.set_secret(name, value)
+    }
+
+    /// Removes a session secret by name.
+    pub fn remove_secret(&self, name: &str) -> Result<()> {
+        self.connection_sources.as_ref().ok_or_else(|| {
+            VeinError::unsupported("this session does not have a connection registry", None)
+        })?.remove_secret(name)
+    }
+
+    /// Lists names of session secrets without returning their values.
+    pub fn secret_names(&self) -> Result<Vec<String>> {
+        self.connection_sources.as_ref().ok_or_else(|| {
+            VeinError::unsupported("this session does not have a connection registry", None)
+        })?.secret_names()
+    }
+
     /// Analyze a table with default bounded statistics settings and publish the result.
     pub async fn analyze_table(&self, table_name: &str) -> Result<AnalyzedTableStatistics> {
         self.analyze_table_with_config(table_name, StatisticsConfig::default())
@@ -44,6 +66,11 @@ impl LocalQueryEngine {
     /// Returns the shared runtime statistics populated by completed scans.
     pub fn runtime_statistics(&self) -> &RuntimeStatisticsStore {
         &self.runtime_statistics
+    }
+
+    /// Lists named storage connections available to explicit object sources.
+    pub fn storage_connections(&self) -> Vec<String> {
+        self.binder.storage_connections()
     }
 
     /// Returns the executor used for task and stream execution.

@@ -16,10 +16,12 @@ plan = { path = "../plan" }
 result-encoding = { path = "../result-encoding" }
 physical = { path = "../physical" }
 functions = { path = "../functions" }
-storage = { path = "../storage", features = ["opendal-fs"] }
+storage = { path = "../storage", features = ["opendal-fs", "opendal-s3"] }
 optimizer = { path = "../optimizer" }
+parser = { path = "../parser" }
 arrow = { workspace = true, features = ["json", "prettyprint"] }
 futures = { workspace = true }
+serde.workspace = true
 serde_json = "1.0"
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing = { workspace = true }

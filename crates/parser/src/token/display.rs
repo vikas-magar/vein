@@ -11,6 +11,7 @@ impl fmt::Display for TokenKind {
             Self::Dot => write!(f, "."),
             Self::Semicolon => write!(f, ";"),
             Self::Colon => write!(f, ":"),
+            Self::At => write!(f, "@"),
             Self::LParen => write!(f, "("),
             Self::RParen => write!(f, ")"),
             Self::LBracket => write!(f, "["),

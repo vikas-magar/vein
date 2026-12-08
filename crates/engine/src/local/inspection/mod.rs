@@ -1,6 +1,7 @@
 use binder::LogicalBinder;
 use common::Result;
 use plan::{PlanTraversal, VeinSchema};
+use parser::ast::query::QueryNode;
 
 use super::LocalQueryEngine;
 
@@ -9,7 +10,12 @@ impl LocalQueryEngine {
     /// Catalog providers may read schema metadata, but no scan operator is invoked.
     pub async fn inspect_query(&self, query: &str) -> Result<VeinSchema> {
         let statement = parser::Parser::new(query).parse_statement()?;
-        let plan = self.binder.bind(&statement).await?;
+        let plan = match statement {
+            QueryNode::Connection(connection) => {
+                return self.inspect_connection_statement(&connection).await;
+            }
+            query => self.binder.bind(&query).await?,
+        };
         Ok(plan.schema().clone())
     }
 

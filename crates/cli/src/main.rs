@@ -21,7 +21,11 @@ async fn main() -> Result<()> {
     let output_format = result_format::OutputFormat::from_env()?;
     let profile_enabled = query_profile::enabled();
 
-    let query = query_config::query_argument(args.collect::<Vec<_>>().join(" "))?;
+    let input = query_config::query_input(args.collect())?;
+    let statements = parser::split_statements(&input.query)?;
+    if statements.is_empty() {
+        return Err(VeinError::invalid_input(query_config::QUERY_USAGE));
+    }
 
     let configured_data_root = std::env::var_os("VEIN_DATA_DIR");
     let data_root_source = if configured_data_root.is_some() {
@@ -31,7 +35,10 @@ async fn main() -> Result<()> {
     };
     let data_root = configured_data_root
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("./data"));
+        .unwrap_or_else(|| {
+            let default = std::path::PathBuf::from("./data");
+            if default.is_dir() { default } else { std::path::PathBuf::from(".") }
+        });
     tracing::info!(
         target: "vein.audit",
         event = "cli_started",
@@ -40,20 +47,39 @@ async fn main() -> Result<()> {
     );
 
     let engine = build_local_engine(data_root)?;
+    for (name, value) in query_config::resolve_secret_envs(&input.secret_envs)? {
+        engine.set_secret(&name, &value)?;
+    }
+    for statement in statements {
+        run_statement(&engine, statement, output_format, profile_enabled).await?;
+    }
+    Ok(())
+}
+
+async fn run_statement(
+    engine: &engine::local::LocalQueryEngine,
+    statement: &str,
+    output_format: result_format::OutputFormat,
+    profile_enabled: bool,
+) -> Result<()> {
     let started = Instant::now();
-    let query = engine.prepare(&query).await?;
+    let (mut query, profile) = match engine.prepare_statement(statement).await? {
+        engine::local::PreparedStatement::Connection(handle) => (handle, None),
+        engine::local::PreparedStatement::Query(prepared) => {
+            let profile = profile_enabled.then(|| {
+                query_profile::Capture::new(
+                    prepared.physical_plan(0).cloned(),
+                    prepared.statistics_context().clone(),
+                )
+            });
+            (prepared.start()?, profile)
+        }
+    };
     let prepare_us = started.elapsed().as_micros() as u64;
-    let request_id = query.request_id();
-    let query_id = query.query_id();
-    let is_write = query.is_write();
-    let profile = profile_enabled.then(|| {
-        query_profile::Capture::new(
-            query.physical_plan(0).cloned(),
-            query.statistics_context().clone(),
-        )
-    });
-    let mut query = query.start()?;
     let control = query.control();
+    let request_id = control.request_id();
+    let query_id = control.query_id();
+    let is_write = query.kind() == engine::query::QueryKind::Write;
 
     if is_write {
         let write_started = Instant::now();

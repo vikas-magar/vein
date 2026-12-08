@@ -40,6 +40,20 @@ fn test_object_store_source() {
 }
 
 #[test]
+fn test_named_connection_and_files_sources() {
+    let query = parse_query("FROM @tpch('nation/') WITH (format = 'parquet') AS n |> SELECT n_name").unwrap();
+    if let TableSource::Connection { name, path, inline_options, alias } = query.source {
+        assert_eq!(name, "tpch");
+        assert_eq!(path, "nation/");
+        assert_eq!(inline_options, vec![("format", "parquet")]);
+        assert_eq!(alias, Some("n"));
+    } else { panic!("expected named connection source"); }
+
+    let query = parse_query("FROM files(@tpch('nation/')) AS n |> SELECT n_name").unwrap();
+    assert!(matches!(query.source, TableSource::Files { name, path: "nation/", alias: Some("n") } if name == "tpch"));
+}
+
+#[test]
 fn test_multipart_table_name() {
     let q = parse_query("FROM aws_prod.customers t |> SELECT *").unwrap();
     if let TableSource::Table { name, alias } = &q.source {
@@ -135,7 +149,7 @@ fn test_recursion_limit() {
 #[test]
 fn test_invalid_token() {
     let err = parse_query("FROM t |> SELECT @").unwrap_err();
-    assert!(matches!(err, ParseError::Lexical(_)));
+    assert!(matches!(err, ParseError::Expected { .. } | ParseError::Unexpected { .. }));
 }
 
 #[test]

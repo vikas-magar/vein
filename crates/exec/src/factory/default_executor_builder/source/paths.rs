@@ -9,21 +9,31 @@ use crate::operators::source::scan::ScanFile;
 /// Object identities are authoritative for non-local namespaces. Native scans
 /// retain canonical filesystem paths and the existing common-root resolution.
 pub(super) fn resolve(scan: &FileScanTask) -> Result<(StorageLocation, Vec<ScanFile>)> {
+    let named_connection = scan.format_options.iter()
+        .any(|option| option.key.eq_ignore_ascii_case("connection"));
     let non_local = scan.storage_metadata.iter()
         .find(|metadata| metadata.identity.location().as_local_path().is_none());
-    if let Some(first) = non_local {
+    let metadata_location = non_local.or_else(|| {
+        if named_connection { scan.storage_metadata.first() } else { None }
+    });
+    if let Some(first) = metadata_location {
         let location = first.identity.location();
         if scan.storage_metadata.len() != scan.files.len()
             || scan.storage_metadata.iter().any(|metadata| metadata.identity.location() != location)
         {
             return Err(VeinError::invalid_input("non-local scan requires aligned identities in one storage namespace"));
         }
-        let files = scan.storage_metadata.iter().map(|metadata| ScanFile {
-            relative: metadata.identity.path().as_str().to_owned(),
-            absolute: PathBuf::new(),
+        let files = scan.storage_metadata.iter().map(|metadata| {
+            let relative = metadata.identity.path().as_str().to_owned();
+            let absolute = location.as_local_path()
+                .map(|root| root.join(&relative))
+                .unwrap_or_default();
+            ScanFile {
+            relative,
+            absolute,
             storage_metadata: Some(metadata.clone()),
             scan_unit_range: scan.scan_unit_range.clone(),
-        }).collect();
+        }}).collect();
         return Ok((location.clone(), files));
     }
     if scan.files.iter().any(|file| file.contains("://")) {

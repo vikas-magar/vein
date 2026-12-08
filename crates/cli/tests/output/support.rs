@@ -10,13 +10,17 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 
 pub(super) fn scan_fixture() -> tempfile::TempDir {
+    scan_fixture_with_ids(&[3, 1, 2])
+}
+
+pub(super) fn scan_fixture_with_ids(ids: &[i64]) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temporary fixture root");
     let directory = root.path().join("events");
     std::fs::create_dir(&directory).expect("fixture table directory");
     let file = std::fs::File::create(directory.join("part.parquet")).expect("fixture file");
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
     let batch = RecordBatch::try_new(
-        Arc::clone(&schema), vec![Arc::new(Int64Array::from(vec![3, 1, 2]))],
+        Arc::clone(&schema), vec![Arc::new(Int64Array::from(ids.to_vec()))],
     ).expect("fixture batch");
     let mut writer = ArrowWriter::try_new(file, schema, None).expect("fixture writer");
     writer.write(&batch).expect("write fixture");

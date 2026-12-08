@@ -8,6 +8,7 @@ import Preferences from "./preferences";
 import InstallCli from "./install";
 import Wordmark from "../../wordmark";
 import MobileMenu, { type WorkspacePanel } from "./mobile-menu";
+import SessionSecrets from "./secrets";
 
 export default function WorkspaceHeader() {
   const [search, setSearch] = useState("");
@@ -23,7 +24,16 @@ export default function WorkspaceHeader() {
   const id = useActiveDocument();
   const actions = [
     { name: "New query", run: () => layout.open("Untitled.vein", "") },
-    { name: "Open data directory", run: openDirectory },
+    { name: "Open local data directory", run: openDirectory },
+    { name: "Load public S3 sample", run: () => session.loadS3Sample({
+      manifestUrl: assetUrl("samples/tpch-manifest.json"), name: "TPC-H public sample"
+    }) },
+    { name: "Load custom S3 sample", run: () => {
+      const location = window.prompt("Public S3 location", "s3://bucket/prefix");
+      if (!location) return;
+      const manifestUrl = window.prompt("Sample manifest URL");
+      if (manifestUrl) session.loadS3Sample({location, manifestUrl, name: "S3 sample"});
+    } },
     { name: "Stop execution", run: session.stop },
     { name: "Release current result", run: () => session.releaseResult(id) },
   ];
@@ -32,6 +42,7 @@ export default function WorkspaceHeader() {
     <span className="ide-tagline">Query your data. Keep it local.</span>
     <InstallCli />
     <span className="ide-toolbar-spacer" />
+    <SessionSecrets />
     <DialogTrigger isOpen={panel === "commands"} onOpenChange={open => changePanel("commands", open)}>
       <Button className="ide-command"><Icon name="search" size={13} /><span>Commands</span></Button>
       <ModalOverlay className="ide-modal-overlay"><Modal className="ide-modal"><Dialog>

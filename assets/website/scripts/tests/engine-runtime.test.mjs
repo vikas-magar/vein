@@ -10,7 +10,10 @@ function fixture({ failRegister = false, failInit = false, panic = false, protoc
   class Engine {
     constructor() { this.paths = []; this.freed = false; engines.push(this); }
     registerFile(path) { if (failRegister) throw new Error("File registration rejected"); this.paths.push(path); }
-    fileCount() { return this.paths.length; }
+    loadStorageManifest(location, manifest) { this.manifest = {location, manifest}; }
+    fileCount() { return this.manifest ? Object.values(JSON.parse(this.manifest.manifest).tables)
+      .reduce((count, table) => count + table.files.length, 0) : this.paths.length; }
+    storageConnections() { return ["tpch"]; }
     resultProtocol() { return protocol; }
     takeIoStatistics() { return { readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0 }; }
     free() { this.freed = true; }
@@ -50,6 +53,7 @@ test("Worker load and query messages preserve request IDs and exact Arrow byte r
   const ready = messages.at(-1).data;
   assert.deepEqual(engines[0].paths, ["part/part.parquet"]);
   assert.deepEqual(ready, { requestId: 1, type: "ready", fileCount: 1, totalBytes: 3, directoryName: "tpch", tableNames: ["part"],
+    storageConnections: ["tpch"],
     ioStatistics: { readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0 } });
   const registration = messages.find(({ data }) => data.progress?.stage === "registering");
   assert.deepEqual(registration.data.progress, { stage: "registering", completed: 1, total: 1 });
@@ -62,9 +66,25 @@ test("Worker load and query messages preserve request IDs and exact Arrow byte r
   assert.ok(messages.at(-1).data.engineMs >= 0);
   assert.equal(messages.at(-1).data.transport.maxPacketBytes, 2);
   assert.equal(messages.at(-1).data.executionId, "query-1");
+  assert.deepEqual(messages.at(-1).data.storageConnections, ["tpch"]);
   assert.equal(engines[0].closed, "query-1");
   const execution = messages.find(({ data }) => data.requestId === 2 && data.type === "progress");
   assert.deepEqual(execution.data.progress, { stage: "executing" });
+});
+
+test("Worker passes a hosted storage manifest to the engine without listing a bucket", async () => {
+  const {receive, messages, engines} = fixture();
+  const manifest = {schema_version: 1, revision: 1, tables: {
+    nation: {files: [{path: "nation/nation.1.parquet", size_bytes: 2670}]}
+  }, location: "s3://public-bucket/tpch"};
+  const location = "s3://public-bucket/tpch";
+  await receive({type: "load", s3Sample: {manifest, name: "TPCH"}, requestId: 7});
+  assert.deepEqual(engines[0].manifest, {location, manifest: JSON.stringify(manifest)});
+  assert.deepEqual(messages.at(-1).data, {
+    requestId: 7, type: "ready", fileCount: 1, totalBytes: 2670, directoryName: "TPCH",
+    tableNames: ["nation"], storageConnections: ["tpch"],
+    ioStatistics: {readCalls: 0, requestedBytes: 0, bytesRead: 0, maxReadBytes: 0}
+  });
 });
 
 test("Rust panic detail is preserved instead of overwritten by the WASM trap", async () => {

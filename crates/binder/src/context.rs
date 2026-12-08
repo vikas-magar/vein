@@ -1,4 +1,4 @@
-use crate::traits::FunctionRegistry;
+use crate::traits::{ExternalSourceResolver, FunctionRegistry};
 use plan::{CatalogProvider, ColumnId, LogicalPlan, PlanningSession};
 use std::collections::HashMap;
 
@@ -8,6 +8,8 @@ pub struct BinderContext<'a> {
     pub catalog: &'a dyn CatalogProvider,
     /// The registry for resolving functions
     pub functions: &'a dyn FunctionRegistry,
+    /// Resolver for explicit storage URLs.
+    pub external_sources: Option<&'a dyn ExternalSourceResolver>,
     /// Immutable catalog metadata pinned for the current query.
     pub planning_session: PlanningSession,
     /// Common Table Expressions (CTEs) bound in the current query scope
@@ -32,9 +34,20 @@ impl<'a> BinderContext<'a> {
         functions: &'a dyn FunctionRegistry,
         planning_session: PlanningSession,
     ) -> Self {
+        Self::with_resolvers(catalog, functions, planning_session, None)
+    }
+
+    /// Creates a binder context with an external source resolver.
+    pub fn with_resolvers(
+        catalog: &'a dyn CatalogProvider,
+        functions: &'a dyn FunctionRegistry,
+        planning_session: PlanningSession,
+        external_sources: Option<&'a dyn ExternalSourceResolver>,
+    ) -> Self {
         Self {
             catalog,
             functions,
+            external_sources,
             planning_session,
             ctes: HashMap::new(),
             next_col_id: ColumnId(1),
