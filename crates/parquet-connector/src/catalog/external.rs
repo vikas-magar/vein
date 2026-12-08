@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::path::Path;
 use async_trait::async_trait;
 use binder::ExternalSourceResolver;
 use catalog::{MetadataStore, TableType};
@@ -11,6 +10,8 @@ use storage::{
 };
 use super::discovery::list_visible_parquet_files;
 use super::metadata::inspect_files;
+mod uri;
+use uri::split_object_url;
 
 /// Resolves one explicit Parquet URL through configured providers.
 pub struct ParquetExternalSourceResolver { factory: Arc<dyn ReadStorageFactory> }
@@ -114,106 +115,5 @@ fn validate_options(options: &[(String, String)]) -> Result<()> {
     Ok(())
 }
 
-fn split_object_url(url: &str) -> Result<(StorageLocation, StorageObjectPath, bool)> {
-    if !url.contains("://") {
-        return split_local_path(url);
-    }
-    let (scheme, rest) = url.split_once("://")
-        .ok_or_else(|| VeinError::invalid_input("external source must be a provider URI"))?;
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    let (authority, path) = rest.split_at(authority_end);
-    if authority.contains('?') || authority.contains('#') {
-        return Err(VeinError::invalid_input("external source authority cannot contain a query or fragment"));
-    }
-    let has_trailing_slash = path.ends_with('/');
-    let path = path.trim_matches('/');
-    if authority.is_empty() || path.is_empty() {
-        return Err(VeinError::invalid_input("external source URI must identify one object"));
-    }
-    if path.contains('?') || path.contains('#') {
-        return Err(VeinError::invalid_input("external source URI cannot contain a query or fragment"));
-    }
-    let (parent, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let is_parquet_file = !has_trailing_slash && file.to_ascii_lowercase().ends_with(".parquet");
-    let is_s3_prefix = scheme == "s3" && !is_parquet_file;
-    if !is_parquet_file && !is_s3_prefix {
-        return Err(VeinError::unsupported("external object URL must identify a Parquet file", None));
-    }
-    let root = if parent.is_empty() { format!("{scheme}://{authority}") }
-        else { format!("{scheme}://{authority}/{parent}") };
-    Ok((StorageLocation::uri(root), StorageObjectPath::new(file), is_s3_prefix))
-}
-
-fn split_local_path(path: &str) -> Result<(StorageLocation, StorageObjectPath, bool)> {
-    let path = Path::new(path);
-    let file = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| VeinError::invalid_input("external local path must identify a UTF-8 file"))?;
-    if !file.to_ascii_lowercase().ends_with(".parquet") {
-        return Err(VeinError::unsupported(
-            "external object URL must identify a Parquet file",
-            None,
-        ));
-    }
-    let root = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    Ok((StorageLocation::local(root), StorageObjectPath::new(file), false))
-}
-
 #[cfg(test)]
-mod tests {
-    use super::split_object_url;
-    use std::sync::Arc;
-    use arrow::array::Int64Array;
-    use arrow::datatypes::{DataType, Field, Schema};
-    use arrow::record_batch::RecordBatch;
-    use binder::ExternalSourceResolver;
-    use bytes::Bytes;
-    use parquet::arrow::ArrowWriter;
-    use storage::{StorageLocation, StorageObjectPath};
-    use storage::memory::MemoryReadStorageFactory;
-    use super::ParquetExternalSourceResolver;
-
-    #[test]
-    fn s3_urls_distinguish_objects_from_prefixes() {
-        assert_eq!(
-            split_object_url("s3://bucket/events/part.parquet").unwrap(),
-            (StorageLocation::uri("s3://bucket/events"), StorageObjectPath::new("part.parquet"), false),
-        );
-        assert_eq!(
-            split_object_url("s3://bucket/events/").unwrap(),
-            (StorageLocation::uri("s3://bucket"), StorageObjectPath::new("events"), true),
-        );
-        assert!(split_object_url("s3://bucket/dataset.parquet/").unwrap().2);
-        assert!(split_object_url("https://bucket/events/").is_err());
-        assert!(split_object_url("s3://bucket/events?version=1").is_err());
-        assert!(split_object_url("s3://bucket/events#latest").is_err());
-        assert!(split_object_url("S3://bucket/events/").is_err());
-    }
-
-    fn parquet_bytes() -> Bytes {
-        let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::Int64, false)]));
-        let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![1]))])
-            .expect("valid batch");
-        let mut writer = ArrowWriter::try_new(Vec::new(), schema, None).expect("writer");
-        writer.write(&batch).expect("write batch");
-        Bytes::from(writer.into_inner().expect("finish parquet"))
-    }
-
-    #[tokio::test]
-    async fn s3_prefix_resolves_sorted_parquet_files_without_sibling_objects() {
-        let location = StorageLocation::uri("s3://bucket");
-        let data = parquet_bytes();
-        let factory = MemoryReadStorageFactory::new(location.clone(), [
-            (StorageObjectPath::new("dataset/z.parquet"), data.clone()),
-            (StorageObjectPath::new("dataset/a.parquet"), data),
-            (StorageObjectPath::new("dataset-extra/sibling.parquet"), parquet_bytes()),
-        ]).expect("memory storage");
-        let resolver = ParquetExternalSourceResolver::new(Arc::new(factory));
-        let metadata = resolver.resolve("s3://bucket/dataset/", &[]).await.expect("resolve prefix");
-        assert_eq!(metadata.files, [
-            "s3://bucket/dataset/a.parquet",
-            "s3://bucket/dataset/z.parquet",
-        ]);
-    }
-}
+mod tests;

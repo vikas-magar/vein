@@ -29,6 +29,20 @@
 .ide-modal { width: min(480px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 24px 80px #0008; }
 .ide-modal h2 { font-size: 14px; margin: 0 0 12px; }
 .ide-modal p { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.ide-secrets-modal { width: min(420px, calc(100vw - 32px)); }
+.ide-modal .ide-secrets-note { margin: 0 0 14px; font-size: 12px; line-height: 1.55; }
+.ide-secrets-form { display: grid; gap: 10px; }
+.ide-secrets-field { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+.ide-secrets-field input { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--page); color: var(--ink); font: 12px var(--mono); }
+.ide-secrets-field input:focus-visible { outline: 1px solid var(--accent-bright); outline-offset: 1px; }
+.ide-secrets-value { display: flex; align-items: center; gap: 6px; }
+.ide-secrets-value input { min-width: 0; flex: 1; }
+.ide-secrets-value .ide-tool { min-height: 32px; }
+.ide-secrets-list { display: grid; gap: 4px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+.ide-secrets-empty { margin: 2px 0 0 !important; font-size: 12px !important; }
+.ide-secrets-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 2px 0; }
+.ide-secrets-row code { overflow-wrap: anywhere; color: var(--ink); font: 12px var(--mono); }
+.ide-secrets-message { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .ide-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .ide-font-setting { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .ide-font-setting input { width: 80px; padding: 6px; border: 1px solid var(--line-strong); background: var(--page); color: var(--ink); border-radius: 4px; text-align: center; }

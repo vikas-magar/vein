@@ -19,7 +19,9 @@ use parquet_connector::{
 };
 use physical::DefaultPhysicalPlanner;
 use ::storage::{ConnectionRegistry, ReadStorageFactory, StorageLocation};
-use ::storage::opendal::{OpenDalReadStorageProviderFactory, OpenDalServiceProvider, S3OpenDalProvider};
+use ::storage::opendal::{
+    OpenDalReadStorageProviderFactory, OpenDalServiceProvider, OpenDalUriProvider, S3OpenDalProvider,
+};
 use error::{ErrorCategory, VeinResultExt};
 use crate::{browser::files::BrowserFiles, file_storage::{FileIndex, FileStorage}};
 
@@ -49,8 +51,12 @@ pub(crate) fn build_engine(
             );
             let s3_provider: Arc<dyn OpenDalServiceProvider> =
                 Arc::new(S3OpenDalProvider::new().with_anonymous_access());
+            let uri_provider: Arc<dyn OpenDalServiceProvider> = Arc::new(OpenDalUriProvider::new());
+            let unsupported_gcs: Arc<dyn OpenDalServiceProvider> = Arc::new(BrowserUnsupportedGcsProvider);
             let factory: Arc<dyn ReadStorageFactory> = Arc::new(
-                OpenDalReadStorageProviderFactory::new(vec![browser_provider, s3_provider]),
+                OpenDalReadStorageProviderFactory::new(vec![
+                    browser_provider, s3_provider, uri_provider, unsupported_gcs,
+                ]),
             );
             let connections = Arc::new(ConnectionRegistry::new(factory));
             let read_storage: Arc<dyn ReadStorageFactory> = connections.clone();
@@ -103,9 +109,11 @@ pub(crate) fn load_manifest_storage(
         if let Some(region) = config.region {
             provider = provider.with_region(region);
         }
-        providers.push(Arc::new(provider));
-    }
-    if providers.is_empty() {
+            providers.push(Arc::new(provider));
+        }
+        providers.push(Arc::new(OpenDalUriProvider::new()));
+        providers.push(Arc::new(BrowserUnsupportedGcsProvider));
+        if providers.is_empty() {
         return Err(common::VeinError::unsupported(
             format!("no browser OpenDAL provider is registered for {location:?}"),
             None,
@@ -155,5 +163,29 @@ impl OpenDalServiceProvider for BrowserFileOpenDalProvider {
         ))
             .map_external_err(ErrorCategory::Storage, "open browser file storage")?;
         Ok((location.clone(), operator))
+    }
+}
+
+struct BrowserUnsupportedGcsProvider;
+
+impl OpenDalServiceProvider for BrowserUnsupportedGcsProvider {
+    fn supports(&self, location: &StorageLocation) -> bool {
+        matches!(location, StorageLocation::Uri(uri)
+            if uri.starts_with("gs://") || uri.starts_with("gcs://"))
+    }
+
+    fn open(&self, _location: &StorageLocation) -> common::Result<(StorageLocation, opendal::Operator)> {
+        Err(common::VeinError::unsupported(
+            "GCS is unavailable in the browser WASM build; use the native CLI",
+            None,
+        ))
+    }
+
+    fn open_with_options(
+        &self,
+        location: &StorageLocation,
+        _options: &[(String, String)],
+    ) -> common::Result<(StorageLocation, opendal::Operator)> {
+        self.open(location)
     }
 }

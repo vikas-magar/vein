@@ -1,6 +1,7 @@
 import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {providerExamples} from "./provider-examples.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const sourcePath = resolve(scriptDirectory, "../../sql/tpch/pipe/queries.pipe");
@@ -29,6 +30,7 @@ storageExamples.push({
         + `FROM @secret_probe('nation/') WITH (format = 'parquet') |> WHERE n_regionkey = 0 |> SELECT n_nationkey, n_name;\n`
         + `DROP CONNECTION secret_probe;`
 });
+storageExamples.push(...providerExamples(sample, nationObjectPath));
 storageExamples.push({
     id: "S3", slug: "s3-sql-connection", title: "S3 connection lifecycle (run statements in order)",
     columns: ["n_nationkey", "n_name"],
@@ -129,7 +131,7 @@ storageExamples.push({
 });
 await mkdir(dirname(outputPath), {recursive: true});
 await writeFile(outputPath, `${JSON.stringify([...storageExamples, ...queries], null, 2)}\n`);
-console.info(`Exported ${queries.length} canonical TPC-H Pipe queries and ${storageExamples.length} S3 storage examples.`);
+console.info(`Exported ${queries.length} canonical TPC-H Pipe queries and ${storageExamples.length} storage examples.`);
 
 function parseQueries(text) {
     const entries = [];

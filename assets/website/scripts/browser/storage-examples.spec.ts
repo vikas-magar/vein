@@ -82,12 +82,12 @@ test("every self-contained S3 picker example runs and cleans up its connections"
       await page.getByRole("button", { name: "Secrets", exact: true }).click();
       const secrets = page.getByRole("dialog", { name: "Session secrets" });
       for (const [name, value] of [["key", "test-access-key"], ["secret", "test-secret-key"]]) {
-        await secrets.getByRole("textbox", { name: "Secret name" }).fill(name);
-        await secrets.getByRole("textbox", { name: "Secret value" }).fill(value);
-        await secrets.getByRole("button", { name: "Save secret" }).click();
+        await secrets.getByRole("textbox", { name: "Name" }).fill(name);
+        await secrets.getByRole("textbox", { name: "Value" }).fill(value);
+        await secrets.getByRole("button", { name: "Add or update" }).click();
         await expect(secrets.getByText(name, { exact: true })).toBeVisible();
       }
-      await secrets.getByRole("button", { name: "Close" }).click();
+      await secrets.getByRole("button", { name: "Done" }).click();
     }
     const card = page.getByRole("button", { name: new RegExp(`^${example.id}\\b`) });
     await expect(card).toBeVisible();
@@ -128,16 +128,20 @@ test("session secrets stay out of workbench state and clear when the source relo
     const secretValue = "browser-secret-secret-test-value";
     await page.getByRole("button", { name: "Secrets", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Session secrets" });
-    await dialog.getByRole("textbox", { name: "Secret name" }).fill("key");
-    await dialog.getByRole("textbox", { name: "Secret value" }).fill(keyValue);
-    await dialog.getByRole("button", { name: "Save secret" }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("key");
+    await dialog.getByRole("textbox", { name: "Value" }).fill(keyValue);
+    await dialog.getByRole("button", { name: "Add or update" }).click();
     await expect(dialog.getByText("key", { exact: true })).toBeVisible();
-    await dialog.getByRole("textbox", { name: "Secret name" }).fill("secret");
-    await dialog.getByRole("textbox", { name: "Secret value" }).fill(secretValue);
-    await dialog.getByRole("button", { name: "Save secret" }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("secret");
+    await dialog.getByRole("textbox", { name: "Value" }).fill(secretValue);
+    await dialog.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(dialog.getByRole("textbox", { name: "Value" })).toHaveAttribute("type", "text");
+    await expect(dialog.getByRole("textbox", { name: "Value" })).toHaveValue(secretValue);
+    await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add or update" }).click();
     await expect(dialog.getByText("secret", { exact: true })).toBeVisible();
     await expect(dialog.locator("input[type=password]")).toHaveValue("");
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
 
     const editor = page.locator(".cm-content:visible");
     const location = process.env.VEIN_S3_TEST_LOCATION!.replace(/\/$/, "");
@@ -159,13 +163,15 @@ test("session secrets stay out of workbench state and clear when the source relo
     await page.getByRole("button", { name: "Secrets", exact: true }).click();
     const reopened = page.getByRole("dialog", { name: "Session secrets" });
     await expect(reopened.getByText("key", { exact: true })).toBeVisible();
-    await reopened.getByRole("button", { name: "Close" }).click();
+    await reopened.getByRole("button", { name: "Remove secret secret" }).click();
+    await expect(reopened.getByText("secret", { exact: true })).toHaveCount(0);
+    await reopened.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Commands", exact: true }).click();
     await page.getByRole("button", { name: "Load public S3 sample" }).click();
     await expect(page.getByRole("status")).toHaveAttribute("data-phase", "ready", { timeout: 60_000 });
     await page.getByRole("button", { name: "Secrets", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Session secrets" })
-      .getByText("No secrets stored in this worker session.")).toBeVisible();
+      .getByText("No secrets in this session.")).toBeVisible();
     await expect(page.locator("body")).not.toContainText(keyValue);
     await expect(page.locator("body")).not.toContainText(secretValue);
 });

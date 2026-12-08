@@ -16,7 +16,7 @@ plan = { path = "../plan" }
 result-encoding = { path = "../result-encoding" }
 physical = { path = "../physical" }
 functions = { path = "../functions" }
-storage = { path = "../storage", features = ["opendal-fs", "opendal-s3"] }
+storage = { path = "../storage", features = ["opendal-fs", "opendal-s3", "opendal-gcs", "opendal-azblob", "opendal-http"] }
 optimizer = { path = "../optimizer" }
 parser = { path = "../parser" }
 arrow = { workspace = true, features = ["json", "prettyprint"] }

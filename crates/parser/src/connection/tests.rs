@@ -81,6 +81,32 @@ fn describe_options_accept_numeric_and_boolean_literals() {
 }
 
 #[test]
+fn provider_options_parse_generically_for_remote_schemes() {
+    for sql in [
+        "CREATE CONNECTION gcs_data TO 'gs://bucket/data' WITH (credential = SECRET('gcs_json'), retries = 3)",
+        "CREATE CONNECTION azure_data TO 'azblob://container/data' WITH (account_name = 'sample', account_key = SECRET('azure_key'), anonymous = FALSE)",
+        "CREATE CONNECTION http_data TO 'https://host/data' WITH (custom_provider_option = 'value')",
+    ] {
+        assert!(matches!(
+            parse_connection(sql).expect("provider options should parse"),
+            Some(ConnectionStatement::Create { .. })
+        ));
+    }
+}
+
+#[test]
+fn secret_references_do_not_contain_or_serialize_secret_values() {
+    let statement = parse_connection(
+        "CREATE CONNECTION secure TO 'gs://bucket' WITH (credential = SECRET('service_account'))",
+    )
+    .expect("secret reference should parse")
+    .expect("connection AST");
+    let serialized = serde_json::to_string(&statement).expect("serialize AST");
+    assert!(serialized.contains("\"Secret\":\"service_account\""));
+    assert!(!serialized.contains("\"Literal\""));
+}
+
+#[test]
 fn splits_only_top_level_semicolons() {
     let sql = "SELECT ';' /* ; */; FROM t |> WHERE x IN (SELECT y;); -- tail";
     assert_eq!(split_statements(sql).unwrap(), vec!["SELECT ';' /* ; */", " FROM t |> WHERE x IN (SELECT y;)"]);

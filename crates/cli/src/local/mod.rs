@@ -14,7 +14,7 @@ use parquet_connector::writer::ParquetWriteStorage;
 use plan::CatalogProvider;
 use storage::opendal::{
     FilesystemOpenDalProvider, OpenDalReadStorageProviderFactory, OpenDalServiceProvider,
-    S3OpenDalProvider,
+    OpenDalUriProvider, S3OpenDalProvider,
 };
 use storage::{ConnectionRegistry, ReadStorageFactory, StorageLocation};
 
@@ -49,6 +49,7 @@ pub fn build_local_engine_with_connections(
     let factory = connections.into_iter().fold(
         OpenDalReadStorageProviderFactory::new(vec![
             Arc::new(FilesystemOpenDalProvider),
+            Arc::new(OpenDalUriProvider::new()),
             Arc::new(S3OpenDalProvider::new()),
         ]),
         |factory, (name, providers)| factory.with_connection(name, providers),
