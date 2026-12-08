@@ -8,7 +8,7 @@ const mono = localFont({
 });
 
 export const metadata = {
-  title: { default: "Vein — local query workspace", template: "%s — Vein" },
+  title: { default: "Vein | Query Data Locally", template: "%s — Vein" },
   description: "A local analytical engine for querying Parquet with composable pipeline queries.",
 };
 

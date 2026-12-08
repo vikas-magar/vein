@@ -5,7 +5,8 @@ import type { QueryDocument } from "./contracts";
 
 export interface WorkspaceActions {
   session: WorkspaceSession; layout: WorkspaceLayout;
-  openDirectory: () => void; run: (id: string, query?: string, statementNumber?: number) => void;
+  openDirectory: () => void; openSourcePicker: () => void;
+  run: (id: string, query?: string, statementNumber?: number) => void;
 }
 export const WorkspaceContext = createContext<WorkspaceActions | null>(null);
 export function useWorkspace() {

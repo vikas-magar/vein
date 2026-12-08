@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useState} from "react";
-import {DEFAULT_S3_SAMPLE, getWorkspaceSession} from "./session";
+import {getWorkspaceSession} from "./session";
 import {WorkspaceContext} from "./hooks";
 import {WorkspaceLayout} from "../layout/controller";
 import WorkspaceDock from "../layout/dock";
@@ -27,10 +27,9 @@ export default function Workspace() {
             return new WorkspaceLayout(session.documents, undefined, compact, session.closeDocumentExecution);
         }
     });
-    const {value, directoryInput, run} = useWorkspaceActions(session, layout);
+    const {value, directoryInput, sourceChoiceDialog, run} = useWorkspaceActions(session, layout);
     useEffect(() => {
         if (!layout.getActive()) layout.open("Welcome.vein", "FROM nation\n|> AGGREGATE count(*) AS row_count", "welcome");
-        if (session.snapshot.phase === "idle") session.loadS3Sample(DEFAULT_S3_SAMPLE);
 
         function shortcut(event: KeyboardEvent) {
             if (event.defaultPrevented || !(event.ctrlKey || event.metaKey)) return;
@@ -71,9 +70,12 @@ export default function Workspace() {
         };
     }, [layout, session]);
     return <WorkspaceContext.Provider value={value}>
+      <>
         <div className="vein-ide">
             <Header/><WorkspaceDock/><Status/>
             {directoryInput}
         </div>
+        {sourceChoiceDialog}
+      </>
     </WorkspaceContext.Provider>;
 }

@@ -1,5 +1,7 @@
 .ide-results { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ide-results > .ide-empty { flex: 1; height: auto; min-height: 0; overflow: auto; padding: 16px; }
+.ide-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ide-empty-note { max-width: 520px; font-size: 11px !important; }
 .ide-grid { flex: 1; min-height: 0; overflow: auto; background: var(--page); font: 11px/30px var(--mono); }
 .ide-grid-header { height: 30px; position: sticky; top: 0; z-index: 3; background: var(--panel-raised); border-bottom: 1px solid var(--line-strong); }
 .ide-grid-row { position: absolute; top: 0; left: 0; border-bottom: 1px solid #ffffff06; }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Button, Dialog, DialogTrigger, Heading, Modal, ModalOverlay, Input, SearchField, Label } from "react-aria-components";
 import { useRef, useState } from "react";
 import { assetUrl } from "../assets.mjs";
+import { GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "../github-links.mjs";
 import { useActiveDocument, useWorkspace } from "./hooks";
 import Icon from "../icon";
 import Preferences from "./preferences";
@@ -9,6 +10,7 @@ import InstallCli from "./install";
 import Wordmark from "../../wordmark";
 import MobileMenu, { type WorkspacePanel } from "./mobile-menu";
 import SessionSecrets from "./secrets";
+import DataPrivacyDetails from "./data-privacy-details";
 
 export default function WorkspaceHeader() {
   const [search, setSearch] = useState("");
@@ -20,14 +22,12 @@ export default function WorkspaceHeader() {
       if (menuButton.current?.getClientRects().length) menuButton.current.focus();
     });
   }
-  const { layout, openDirectory, session } = useWorkspace();
+  const { layout, openDirectory, openSourcePicker, session } = useWorkspace();
   const id = useActiveDocument();
   const actions = [
     { name: "New query", run: () => layout.open("Untitled.vein", "") },
     { name: "Open local data directory", run: openDirectory },
-    { name: "Load public S3 sample", run: () => session.loadS3Sample({
-      manifestUrl: assetUrl("samples/tpch-manifest.json"), name: "TPC-H public sample"
-    }) },
+    { name: "Choose data source / Load public S3 sample", run: openSourcePicker },
     { name: "Load custom S3 sample", run: () => {
       const location = window.prompt("Public S3 location", "s3://bucket/prefix");
       if (!location) return;
@@ -43,6 +43,15 @@ export default function WorkspaceHeader() {
     <InstallCli />
     <span className="ide-toolbar-spacer" />
     <SessionSecrets />
+    <DialogTrigger isOpen={panel === "privacy"} onOpenChange={open => changePanel("privacy", open)}>
+      <Button className="ide-command">Data &amp; privacy</Button>
+      <ModalOverlay className="ide-modal-overlay"><Modal className="ide-modal"><Dialog>
+        {({ close }) => <><Heading slot="title">Data &amp; privacy</Heading>
+          <DataPrivacyDetails />
+          <div className="ide-confirm-actions"><Button className="ide-tool" onPress={close}>Close</Button></div>
+        </>}
+      </Dialog></Modal></ModalOverlay>
+    </DialogTrigger>
     <DialogTrigger isOpen={panel === "commands"} onOpenChange={open => changePanel("commands", open)}>
       <Button className="ide-command"><Icon name="search" size={13} /><span>Commands</span></Button>
       <ModalOverlay className="ide-modal-overlay"><Modal className="ide-modal"><Dialog>
@@ -54,6 +63,8 @@ export default function WorkspaceHeader() {
       </Dialog></Modal></ModalOverlay>
     </DialogTrigger>
     <Link className="ide-docs" href="/docs/">Documentation<Icon name="arrow" size={13} /></Link>
+    <a className="ide-github-link ide-github-link-primary" href={GITHUB_ISSUES_URL} target="_blank" rel="noreferrer"><span>Report an issue</span><span aria-hidden="true">↗</span></a>
+    <a className="ide-github-link" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noreferrer"><span className="ide-github-star-icon" aria-hidden="true">★</span><span>Star on GitHub</span><span aria-hidden="true">↗</span></a>
     <Preferences isOpen={panel === "settings"} onOpenChange={open => changePanel("settings", open)} />
     <MobileMenu triggerRef={menuButton} onOpen={setPanel} />
   </header>;

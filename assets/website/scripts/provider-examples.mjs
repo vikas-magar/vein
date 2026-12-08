@@ -17,10 +17,10 @@ export function providerExamples(sample, nationObjectPath) {
     {
       id: "AZURE",
       slug: "azure-blob-connection-template",
-      title: "Azure Blob connection template",
+      title: "Azure: Read a TPC-H nation object (template)",
       columns: ["n_nationkey", "n_name"],
-      query: `-- Template: replace the container and object path, then add these names in Secrets.\n`
-        + `-- Browser reads also require Azure CORS to allow this site's origin and byte ranges.\n`
+      query: `-- Template: use a TPC-H nation Parquet object with n_nationkey and n_name.\n`
+        + `-- YOUR_OBJECT.parquet is relative to YOUR_PREFIX. Add the account values in Secrets.\n`
         + `CREATE OR REPLACE CONNECTION azure_demo TO 'azblob://YOUR_CONTAINER/YOUR_PREFIX' `
         + `WITH (account_name = SECRET('azure_account'), account_key = SECRET('azure_key'));\n`
         + `FROM @azure_demo('YOUR_OBJECT.parquet') WITH (format = 'parquet')\n`
